@@ -7,6 +7,9 @@ from .common import load_wav, ort_session, save_wav, threads
 
 SR = 24000
 START, STOP = 6561, 6562
+REF_SECONDS = 6  # the decoder re-reads the sample on every call, so a longer one costs time without sounding closer
+TOKEN = 960  # audio samples per speech token
+QUIET = 4299  # the silence token, used to keep neighbouring lines apart
 _engines: dict = {}
 
 
@@ -66,11 +69,13 @@ class Chatterbox:
         self.heads, self.dim = int(shape[1]), int(shape[3])
         self.voices: dict = {}
         self.cj = None
+        # Text embedding table (2352 x 1024), used to build the text-free half of guided sampling.
+        self.text_emb = np.memmap(r / "onnx/embed_tokens.onnx_data", np.float32, "r", offset=4096, shape=(2352, 1024))
 
     def voice(self, path):
         if path not in self.voices:
             a, _ = load_wav(path, SR)
-            a = a[: SR * 10]
+            a = a[: SR * REF_SECONDS]
             peak = np.abs(a).max() or 1
             r = self.enc.run(None, {"audio_values": (a / peak * 0.8)[None].astype(np.float32)})
             if len(self.voices) > 24:
@@ -99,23 +104,29 @@ class Chatterbox:
                 self.cj[w] = c + (str(i) if i else "")
         return "".join("".join(f"[cj_{c}]" for c in self.cj[ch]) + "[cj_.]" if ch in self.cj else ch for ch in text)
 
-    def speak(self, text, lang, ref, expression=0.5, temperature=0.7, seed=0, max_seconds=20.0):
+    def tokens(self, text, lang, ref, expression=0.5, temperature=0.7, seed=0, max_seconds=20.0, guidance=0.5):
         import onnxruntime as ort
         rng = np.random.default_rng(seed)
-        cond, prompt, xvec, feat = self.voice(ref)
+        cond = self.voice(ref)[0]
         ids = np.array([self.tok.encode(self.normalize(text, lang)).ids], dtype=np.int64)
         pos = np.where(ids >= START, 0, np.arange(ids.shape[1])[None] - 1).astype(np.int64)
         exag = np.array([expression], dtype=np.float32)
         x = self.emb.run(None, {"input_ids": ids, "position_ids": pos, "exaggeration": exag})[0]
-        x = np.concatenate((cond, x), axis=1).astype(np.float32)
-        past = {n: ort.OrtValue.ortvalue_from_numpy(np.zeros((1, self.heads, 0, self.dim), np.float32)) for n in self.past}
+        # Guided sampling: run the same line with its text removed and push away from that answer. This is what
+        # keeps every word intact; without it short Arabic lines come out slurred.
+        blank = x.copy()
+        text = ids[0] < 2352
+        blank[0, text] -= self.text_emb[ids[0, text]]
+        x = np.concatenate([np.concatenate((cond, y), axis=1) for y in (x, blank)]).astype(np.float32)
+        past = {n: ort.OrtValue.ortvalue_from_numpy(np.zeros((2, self.heads, 0, self.dim), np.float32)) for n in self.past}
         length, toks, stopped = x.shape[1], [START], False
         limit = int(max_seconds * 25)
         for i in range(limit):
             feeds = {"inputs_embeds": ort.OrtValue.ortvalue_from_numpy(x),
-                     "attention_mask": ort.OrtValue.ortvalue_from_numpy(np.ones((1, length), np.int64)), **past}
+                     "attention_mask": ort.OrtValue.ortvalue_from_numpy(np.ones((2, length), np.int64)), **past}
             r = self.lm.run_with_ort_values(self.out_names, feeds)
-            logits = r[0].numpy()[0, -1].astype(np.float64)
+            both = r[0].numpy()[:, -1].astype(np.float64)
+            logits = both[0] + guidance * (both[0] - both[1])
             seen = np.unique(toks)
             s = logits[seen]
             logits[seen] = np.where(s < 0, s * 1.2, s / 1.2)
@@ -136,13 +147,20 @@ class Chatterbox:
             past = dict(zip(self.past, r[1:]))
             length += 1
             x = self.emb.run(None, {"input_ids": np.array([[t]], np.int64), "position_ids": np.array([[i + 1]], np.int64),
-                                    "exaggeration": exag})[0].astype(np.float32)
-        speech = np.array([[t for t in toks[1:] if t < START]], np.int64)
-        if speech.shape[1] < 3:
-            raise TTSError("The voice model produced no speech for this line")
-        wav = self.dec.run(None, {"speech_tokens": np.concatenate([prompt, speech], 1), "speaker_embeddings": xvec,
-                                  "speaker_features": feat})[0].squeeze()
-        return wav.astype(np.float32), stopped
+                                    "exaggeration": exag})[0].astype(np.float32).repeat(2, 0)
+        return [t for t in toks[1:] if t < START], stopped
+
+    def decode(self, takes, ref):
+        """Turn several token sequences into audio in one pass. Tokens map to an exact number of samples, so the cuts are exact."""
+        _, prompt, xvec, feat = self.voice(ref)
+        seq = [QUIET] * 2
+        spans = []
+        for t in takes:
+            spans.append((len(seq), len(seq) + len(t)))
+            seq += [*t, *[QUIET] * 4]
+        wav = self.dec.run(None, {"speech_tokens": np.concatenate([prompt, np.array([seq], np.int64)], 1), "speaker_embeddings": xvec,
+                                  "speaker_features": feat})[0].reshape(-1).astype(np.float32)
+        return [wav[max(0, a - 1) * TOKEN:(b + 2) * TOKEN] for a, b in spans]
 
 
 class Supertonic:
@@ -224,45 +242,80 @@ def _similarity(sim, a, sr, ref):
         return 0.0
 
 
-def do_speak(progress, engine, root, text, lang, out, voice, ref_text="", expression=0.5, steadiness=0.5,
-             seed=0, candidates=1, expected=0.0, pause=0.22, accel="auto", threads=0, sim_model=None):
+def _plausible(seconds, want):
+    return 0.35 * want <= seconds <= 2.3 * want + 0.8
+
+
+def _fit_score(seconds, want):
+    return -abs(np.log(max(seconds, .05) / max(want, .05))) * 0.35
+
+
+def do_speak(progress, engine, root, items, lang, voice, ref_text="", expression=0.5, steadiness=0.5, candidates=1, pause=0.22, accel="auto",
+             threads=0, sim_model=None):
+    """items: [{text, out, seed, expected}] that share one voice. Returns one result per item."""
     e = _engine(engine, root, accel, threads)
     temp = float(np.interp(steadiness, [0, 1], [0.95, 0.35]))
-    parts, warn = [], None
-    chunks = split_text(text, 220 if lang not in ("zh", "ja", "ko") else 80)
-    share = max(1, sum(map(len, chunks)))
-    for ci, chunk in enumerate(chunks):
-        want = (expected or len(text) / 13.0) * len(chunk) / share
-        best = None
-        tries, k = candidates, 0
-        while k < tries:
-            sd = seed * 101 + ci * 13 + k
+    jobs = []
+    for n, it in enumerate(items):
+        chunks = split_text(it["text"], 80 if lang in ("zh", "ja", "ko") else 220)
+        share = max(1, sum(map(len, chunks)))
+        for ci, ch in enumerate(chunks):
+            jobs.append({"item": n, "text": ch, "want": max(.4, it["expected"] * len(ch) / share), "seed": it["seed"] * 101 + ci * 13, "takes": []})
+    for ji, j in enumerate(jobs):
+        k = 0
+        while k < candidates + 2:
+            sd = j["seed"] + k
             if engine == "supertonic":
-                a, ok = e.speak(chunk, e.ALIAS.get(lang, lang), voice, 1.0, sd), True
-            elif engine == "omnivoice":
-                a, ok = e.speak(chunk, voice, ref_text, sd), True
-            else:
-                a, ok = e.speak(chunk, lang, voice, expression, temp, sd, max_seconds=max(5.0, want * 2.6 + 2))
-            a = trim(a, e.sr)
-            d = len(a) / e.sr
-            plausible = ok and 0.35 * want <= d <= 2.3 * want + 0.8
-            score = (2 if plausible else 0) - abs(np.log(max(d, .05) / max(want, .05))) * 0.35
-            if candidates > 1 and sim_model and engine != "supertonic":
-                score += 2 * _similarity(sim_model, a, e.sr, voice)
-            if best is None or score > best[0]:
-                best = (score, a, plausible)
+                j["takes"].append([0, trim(e.speak(j["text"], e.ALIAS.get(lang, lang), voice, 1.0, sd), e.sr), True])
+                break
+            if engine == "omnivoice":
+                a = trim(e.speak(j["text"], voice, ref_text, sd), e.sr)
+                j["takes"].append([_fit_score(len(a) / e.sr, j["want"]), a, _plausible(len(a) / e.sr, j["want"])])
+            else:  # judge a take from its tokens, before paying for the audio
+                t, ok = e.tokens(j["text"], lang, voice, expression, temp, sd, max_seconds=max(5.0, j["want"] * 2.6 + 2))
+                d = len(t) / 25
+                if len(t) >= 3:
+                    j["takes"].append([_fit_score(d, j["want"]), t, ok and _plausible(d, j["want"])])
             k += 1
-            if k == tries and not best[2] and tries < candidates + 2 and engine != "supertonic":
-                tries += 1  # runaway or truncated speech: try another seed
-        if not best[2]:
-            warn = "unstable"
-        parts.append(best[1])
-        if ci < len(chunks) - 1:
-            parts.append(np.zeros(int(pause * e.sr), np.float32))
-        progress((ci + 1) / len(chunks))
-    a = np.concatenate(parts)
-    save_wav(out, a, e.sr)
-    return {"duration": len(a) / e.sr, "sr": e.sr, "warning": warn}
+            if sum(x[2] for x in j["takes"]) >= candidates:
+                break
+        if not j["takes"]:
+            raise TTSError("The voice model produced no speech for this line. Try rephrasing it.")
+        j["takes"].sort(key=lambda x: (-x[2], -x[0]))
+        j["takes"] = j["takes"][:candidates]
+        progress(.45 * (ji + 1) / len(jobs) if engine == "chatterbox" else (ji + 1) / len(jobs))
+    if engine == "chatterbox":
+        flat = [t for j in jobs for t in j["takes"]]
+        group, size, done = [], 0, 0
+
+        def flush():
+            nonlocal group, size, done
+            for t, a in zip(group, e.decode([t[1] for t in group], voice)):
+                t[1] = trim(a, e.sr)
+            done += len(group)
+            progress(.45 + .55 * done / len(flat))
+            group, size = [], 0
+        for t in flat:
+            if group and size + len(t[1]) > 450:
+                flush()
+            group.append(t)
+            size += len(t[1])
+        flush()
+    out = []
+    for n, it in enumerate(items):
+        parts, warn = [], None
+        for j in (j for j in jobs if j["item"] == n):
+            if len(j["takes"]) > 1 and sim_model:
+                for t in j["takes"]:
+                    t[0] += 2 * _similarity(sim_model, t[1], e.sr, voice)
+                j["takes"].sort(key=lambda x: (-x[2], -x[0]))
+            if not j["takes"][0][2]:
+                warn = "unstable"
+            parts += [j["takes"][0][1], np.zeros(int(pause * e.sr), np.float32)]
+        a = np.concatenate(parts[:-1])
+        save_wav(it["out"], a, e.sr)
+        out.append({"duration": round(len(a) / e.sr, 3), "sr": e.sr, "warning": warn})
+    return out
 
 
 def do_ping(progress):

@@ -458,25 +458,33 @@ def say(text, lang):
 ROOTS = {"chatterbox": "chatterbox", "supertonic": "supertonic3", "omnivoice": "omnivoice"}
 
 
-def speak_line(c, text, lang, v, seed=0, seconds=0.0):
-    """Generate one line, or return it straight from the cache."""
-    text = say(text, lang)
-    q = c.cfg["voice"]["quality"]
-    clone = v["engine"] != "supertonic"
-    voice_sig = file_sig(v["voice"]) if clone else v["voice"]
-    key = digest("speak-1", text, lang, v["engine"], voice_sig, v["expression"] if clone else 0, v["steadiness"] if clone else 0, q if clone else 0, seed)
-    d = c.work.parent / "work" / "tts"
+def speak_lines(c, items, lang, v):
+    """items: [(text, seed)] in one voice. Cached lines come back at once; the rest are generated together."""
+    q, clone = c.cfg["voice"]["quality"], v["engine"] != "supertonic"
+    sig = file_sig(v["voice"]) if clone else v["voice"]
+    d = c.work / "tts"
     d.mkdir(exist_ok=True)
-    out, info = d / f"{key}.wav", d / f"{key}.json"
-    r = read_json(info)
-    if r and out.exists():
-        return {**r, "file": f"work/tts/{out.name}", "cached": True}
-    emb = models.for_role("speakers")
-    r = host.call("tts", "speak", dict(engine=v["engine"], root=str(models.path(ROOTS[v["engine"]])), text=text, lang=lang, out=str(out), voice=v["voice"], ref_text=v["ref_text"],
-                  expression=v["expression"], steadiness=v["steadiness"], seed=seed, candidates={"draft": 1, "balanced": 1, "best": 3}[q] if clone else 1,
-                  expected=max(len(text) / cps(lang), .6), sim_model=str(models.path(emb) / "embedding.onnx") if emb and q == "best" else None, **c.perf), None, c.check)
-    write_json(info, r)
-    return {**r, "file": f"work/tts/{out.name}"}
+    out, todo = [], {}
+    for text, seed in items:
+        text = say(text, lang)
+        key = digest("speak-2", text, lang, v["engine"], sig, *([v["expression"], v["steadiness"], q] if clone else []), seed)
+        wav, r = d / f"{key}.wav", read_json(d / f"{key}.json")
+        if r and wav.exists():
+            out.append({**r, "file": f"work/tts/{wav.name}", "cached": True})
+        else:
+            out.append(key)
+            todo[key] = {"text": text, "out": str(wav), "seed": seed, "expected": max(len(text) / cps(lang), .6)}
+    if todo:
+        emb = models.for_role("speakers")
+        rs = host.call("tts", "speak", dict(engine=v["engine"], root=str(models.path(ROOTS[v["engine"]])), items=list(todo.values()), lang=lang, voice=v["voice"],
+                       ref_text=v["ref_text"], expression=v["expression"], steadiness=v["steadiness"], candidates=2 if clone and q == "best" else 1,
+                       sim_model=str(models.path(emb) / "embedding.onnx") if emb and q == "best" else None, **c.perf), None, c.check)
+        new = {}
+        for (key, _), r in zip(todo.items(), rs):
+            write_json(d / f"{key}.json", r)
+            new[key] = {**r, "file": f"work/tts/{key}.wav"}
+        out = [new[x] if isinstance(x, str) else x for x in out]
+    return out
 
 
 def st_speak(c: Ctx, lang):
@@ -489,24 +497,26 @@ def st_speak(c: Ctx, lang):
         return [s for s in c.doc["segments"] if t.get(s["id"], {}).get("text") and (ids is None or s["id"] in ids)]
 
     def run(todo, a, b):
-        t0, made = time.time(), 0.0
-        # Grouping by voice engine avoids swapping models back and forth.
-        for n, s in enumerate(sorted(todo, key=lambda s: voices[s["speaker"]]["engine"])):
+        t0, made, n = time.time(), 0.0, 0
+        # Lines that share a voice are generated together; engines are not swapped back and forth.
+        todo = sorted(todo, key=lambda s: (voices[s["speaker"]]["engine"], s["speaker"]))
+        while n < len(todo):
             c.check()
-            t = c.doc["tr"][lang].get(s["id"])
-            if not t:
-                continue
-            r = speak_line(c, t["text"], lang, voices[s["speaker"]], t.get("seed", 0), s["end"] - s["start"])
-            if not r.get("cached"):
-                made += r["duration"]
+            who = todo[n]["speaker"]
+            g = [s for s in todo[n:n + 5] if s["speaker"] == who]
+            tr = {s["id"]: c.doc["tr"][lang][s["id"]] for s in g}
+            rs = speak_lines(c, [(tr[s["id"]]["text"], tr[s["id"]].get("seed", 0)) for s in g], lang, voices[who])
+            made += sum(r["duration"] for r in rs if not r.get("cached"))
 
             def save(d):
-                x = d["tr"].get(lang, {}).get(s["id"])
-                if x and x["text"] == t["text"]:
-                    x["audio"] = {"file": r["file"], "dur": r["duration"]}
-                    x["flags"] = [f for f in x.get("flags", []) if f != "unstable"] + (["unstable"] if r.get("warning") else [])
+                for s, r in zip(g, rs):
+                    x = d["tr"].get(lang, {}).get(s["id"])
+                    if x and x["text"] == tr[s["id"]]["text"]:  # the user may have edited this line meanwhile
+                        x["audio"] = {"file": r["file"], "dur": r["duration"]}
+                        x["flags"] = [f for f in x.get("flags", []) if f != "unstable"] + (["unstable"] if r.get("warning") else [])
             c.edit(save)
-            c.progress(a + (b - a) * (n + 1) / max(1, len(todo)), {"text": t["text"], "lang": lang})
+            n += len(g)
+            c.progress(a + (b - a) * n / len(todo), {"text": tr[g[-1]["id"]]["text"], "lang": lang})
         hw.record("narrate" if all(v["engine"] == "supertonic" for v in voices.values()) else "speak", "", made, time.time() - t0)
     todo = [s for s in lines() if not c.doc["tr"][lang][s["id"]].get("audio")]
     run(todo, 0, .85)

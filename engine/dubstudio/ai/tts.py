@@ -193,6 +193,9 @@ class Omni:
     sr = SR
 
     def __init__(self, root, accel="auto", n=0):
+        import sys
+        from ..config import PACKS
+        sys.path.append(str(PACKS / "omnivoice"))
         import torch
         from omnivoice import OmniVoice
         dev = "cuda:0" if accel != "cpu" and torch.cuda.is_available() else "mps" if accel != "cpu" and torch.backends.mps.is_available() else "cpu"
@@ -221,7 +224,7 @@ def _similarity(sim, a, sr, ref):
         return 0.0
 
 
-def do_speak(progress, engine, root, text, lang, out, voice, ref_text="", speed=1.0, expression=0.5, steadiness=0.5,
+def do_speak(progress, engine, root, text, lang, out, voice, ref_text="", expression=0.5, steadiness=0.5,
              seed=0, candidates=1, expected=0.0, pause=0.22, accel="auto", threads=0, sim_model=None):
     e = _engine(engine, root, accel, threads)
     temp = float(np.interp(steadiness, [0, 1], [0.95, 0.35]))
@@ -235,7 +238,7 @@ def do_speak(progress, engine, root, text, lang, out, voice, ref_text="", speed=
         while k < tries:
             sd = seed * 101 + ci * 13 + k
             if engine == "supertonic":
-                a, ok = e.speak(chunk, e.ALIAS.get(lang, lang), voice, speed, sd), True
+                a, ok = e.speak(chunk, e.ALIAS.get(lang, lang), voice, 1.0, sd), True
             elif engine == "omnivoice":
                 a, ok = e.speak(chunk, voice, ref_text, sd), True
             else:
@@ -258,8 +261,6 @@ def do_speak(progress, engine, root, text, lang, out, voice, ref_text="", speed=
             parts.append(np.zeros(int(pause * e.sr), np.float32))
         progress((ci + 1) / len(chunks))
     a = np.concatenate(parts)
-    if speed != 1.0 and engine != "supertonic":
-        pass  # applied later with a pitch-preserving stretch, see timing.fit
     save_wav(out, a, e.sr)
     return {"duration": len(a) / e.sr, "sr": e.sr, "warning": warn}
 

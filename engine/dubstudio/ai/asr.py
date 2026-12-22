@@ -25,6 +25,9 @@ def _load(root, accel, n):
 
 
 def _mlx(path, root, lang, prompt):
+    import sys
+    from ..config import PACKS
+    sys.path.append(str(PACKS / "whisper-mlx"))
     import mlx_whisper
     r = mlx_whisper.transcribe(path, path_or_hf_repo=root, word_timestamps=True, language=lang, initial_prompt=prompt or None)
     segs = [{"start": s["start"], "end": s["end"], "text": s["text"].strip(), "logprob": s["avg_logprob"],

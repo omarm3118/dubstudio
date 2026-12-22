@@ -6,7 +6,7 @@ from .config import DATA, LLAMA, LOGS, POPEN_FLAGS
 from .settings import global_settings
 
 # Working memory each kind of model needs, in MB.
-NEED = {"asr": 1300, "audio": 700, "tts": 2300, "llm": 2200}
+NEED = {"asr": 1300, "audio": 700, "tts": 2300, "llm": 2200, "vision": 900}
 
 
 class Cancelled(Exception):

@@ -58,13 +58,23 @@ CATALOG = {
                 files=[("uvr.onnx", f"{SO}/source-separation-models/UVR-MDX-NET-Voc_FT.onnx")], note="Cleaner split. Several times slower."),
     "denoise": dict(role="denoise", tier=1, name="Noise reduction", size=1, ram=1, license="MIT",
                     files=[("gtcrn_simple.onnx", f"{SO}/speech-enhancement-models/gtcrn_simple.onnx")], note="Removes hiss, hum and room noise."),
+    "faces": dict(role="faces", tier=1, name="Face tracking", size=1, ram=1, license="MIT",
+                  files=[("yunet.onnx", "https://github.com/opencv/opencv_zoo/raw/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx")],
+                  note="Keeps the person speaking in frame for vertical clips."),
+    "musetalk": dict(role="lipsync", tier=1, name="MuseTalk lip sync", size=1858, ram=12, license="MIT", optional=True,
+                     files=_hf("DgDev91/MuseTalk-ONNX", *[f"{f}_fp16.onnx" for f in ("unet", "vae_encoder", "vae_decoder", "whisper_encoder", "positional_encoding", "face_parsing")]),
+                     note="Re-animates the mouth to match the new speech. Needs a strong graphics card for practical speeds."),
+    "whisper-mlx": dict(role="asr", tier=2, name="Whisper Turbo for Apple Silicon", size=1614, ram=8, license="MIT", apple=True,
+                        files=_hf("mlx-community/whisper-large-v3-turbo", "config.json", "weights.safetensors"), pip=["mlx-whisper==0.4.3"],
+                        note="Runs on the Mac's graphics cores."),
     "omnivoice": dict(role="clone", tier=3, name="OmniVoice", size=3267, ram=12, license="CC BY-NC 4.0 (non-commercial)", optional=True, noncommercial=True,
                       files=_hf("k2-fsa/OmniVoice", "config.json", "tokenizer.json", "tokenizer_config.json", "chat_template.jinja", "model.safetensors",
                                 "audio_tokenizer/config.json", "audio_tokenizer/preprocessor_config.json", "audio_tokenizer/model.safetensors"),
                       pip=["omnivoice==0.2.1"], torch=True, note="Voice cloning in over 600 languages. Personal, non-commercial use only.",
                       terms="The model weights may not be used commercially."),
 }
-CORE = {"asr", "llm", "clone", "narrator", "speakers", "separator", "denoise"}
+CATALOG = {k: v for k, v in CATALOG.items() if APPLE_SILICON or not v.get("apple")}
+CORE = {"asr", "llm", "clone", "narrator", "speakers", "separator", "denoise", "faces"}
 STATE: dict[str, dict] = {}
 _threads: dict[str, threading.Thread] = {}
 
@@ -94,10 +104,10 @@ def for_role(role: str, prefer: str = "auto", ram_gb: float = 99) -> str | None:
 
 def recommended(ram_gb: float, vram_gb: float) -> list[str]:
     """The smallest set that covers every core feature at the best tier this computer runs comfortably."""
-    asr = "whisper-turbo" if ram_gb >= 24 or vram_gb >= 6 else "whisper-small" if ram_gb >= 7 else "whisper-base"
+    asr = "whisper-mlx" if APPLE_SILICON and ram_gb >= 15 else "whisper-turbo" if ram_gb >= 24 or vram_gb >= 6 else "whisper-small" if ram_gb >= 7 else "whisper-base"
     llm = "gemma4-e4b" if ram_gb >= 30 or vram_gb >= 8 else "qwen35-4b" if ram_gb >= 23 or vram_gb >= 5 else "qwen35-2b"
     sep = "uvr" if vram_gb >= 6 or ram_gb >= 30 else "spleeter"
-    return [asr, llm, "chatterbox", "supertonic3", "speakers", sep, "denoise"]
+    return [asr, llm, "chatterbox", "supertonic3", "speakers", sep, "denoise", "faces"]
 
 
 def _size(url) -> int:

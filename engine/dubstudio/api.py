@@ -144,6 +144,8 @@ def inspect(path=None, url=None):
 def create_projects(items, kind="dub", targets=None, settings=None, start=True, at=None, consent=None, folder=None, params=None):
     """Create one project per item (batch import) and queue them."""
     out = []
+    if not items or not all(it.get("path") or it.get("url") for it in items):
+        raise ValueError("Choose a file or paste a link first.")
     for it in items:
         doc = _setup(kind, targets, settings, consent)
         doc["source"] = {"path": it.get("path"), "url": it.get("url"), "title": it.get("title")}
@@ -193,6 +195,8 @@ def _script(doc, text):
                     P.op_add(doc, None, s.strip(), who)
         if doc["segments"]:
             doc["segments"][-1]["pause"] = .9
+    used = {s["speaker"] for s in doc["segments"]}
+    doc["speakers"] = [s for s in doc["speakers"] if s["id"] in used] or doc["speakers"][:1]
 
 
 @api("/projects/{id}/script")

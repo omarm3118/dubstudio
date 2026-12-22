@@ -463,6 +463,10 @@ def spell_numbers(text, lang):
             raw = raw.replace(thousands, "")
         raw = raw.replace(point, ".")
         try:
+            if lang == "ar":
+                whole, _, rest = raw.partition(".")
+                w = num2words(int(whole), lang="ar") + (" فاصلة " + num2words(int(rest), lang="ar") if rest else "")
+                return re.sub(r"\bو ", "و", w).strip()
             return num2words(float(raw) if "." in raw else int(raw), lang={"pt": "pt_BR", "zh": "zh_CN"}.get(lang, lang)).strip()
         except (NotImplementedError, ValueError, OverflowError, KeyError, IndexError):
             return m.group(0)

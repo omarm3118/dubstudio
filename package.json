@@ -1,0 +1,28 @@
+{
+  "name": "dubstudio",
+  "productName": "DubStudio",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Translate, dub and caption videos on your own computer",
+  "author": "DubStudio",
+  "type": "module",
+  "main": "app/main.cjs",
+  "scripts": {
+    "dev": "vite ui",
+    "build:ui": "vite build ui",
+    "start": "electron .",
+    "dist:win": "npm run build:ui && electron-builder --win nsis --config scripts/builder.cjs",
+    "dist:mac": "npm run build:ui && electron-builder --mac dmg --config scripts/builder.cjs"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^6.4.0",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "three": "^0.188.0",
+    "three-gpu-pathtracer": "^0.0.31",
+    "three-mesh-bvh": "^0.10.1",
+    "vite": "^8.4.5"
+  }
+}

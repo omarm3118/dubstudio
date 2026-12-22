@@ -105,7 +105,7 @@ def for_role(role: str, prefer: str = "auto", ram_gb: float = 99) -> str | None:
 def recommended(ram_gb: float, vram_gb: float) -> list[str]:
     """The smallest set that covers every core feature at the best tier this computer runs comfortably."""
     asr = "whisper-mlx" if APPLE_SILICON and ram_gb >= 15 else "whisper-turbo" if ram_gb >= 24 or vram_gb >= 6 else "whisper-small" if ram_gb >= 7 else "whisper-base"
-    llm = "gemma4-e4b" if ram_gb >= 30 or vram_gb >= 8 else "qwen35-4b" if ram_gb >= 23 or vram_gb >= 5 else "qwen35-2b"
+    llm = "gemma4-e4b" if ram_gb >= 30 or vram_gb >= 8 else "qwen35-4b" if ram_gb >= 15 or vram_gb >= 5 else "qwen35-2b"
     sep = "uvr" if vram_gb >= 6 or ram_gb >= 30 else "spleeter"
     return [asr, llm, "chatterbox", "supertonic3", "speakers", sep, "denoise", "faces"]
 

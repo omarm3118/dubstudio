@@ -67,6 +67,8 @@ def _system(src, dst, cfg, glossary, topic):
          "The result is read aloud by a voice actor, so it must sound like something a native speaker would say, never word for word. "
          "Translate only the numbered lines and keep each line's meaning in its own line. Keep names, numbers and facts exact. "
          "Never add explanations, notes, transliteration or quotation marks.")
+    if cfg["fit"]:
+        s += " Speaking time is limited: choose the shortest natural phrasing, about as long as the original."
     if dst == "ar":
         s += " Use clear Modern Standard Arabic in Arabic script. Write foreign names in Arabic letters."
     if cfg.get("style"):
@@ -83,8 +85,8 @@ def relevant(glossary, text, dst):
     return [g for g in glossary if g["lang"] in (dst, "", "*") and g["source"].lower() in low]
 
 
-def batch(lines, src, dst, cfg, glossary=(), before=(), after=(), topic="", speakers=False) -> dict:
-    """lines: [{id, text, seconds, speaker}] -> {id: translation}. Missing or unusable answers are retried one at a time."""
+def batch(lines, src, dst, cfg, glossary=(), before=(), after=(), topic="") -> dict:
+    """lines: [{id, text}] -> {id: translation}. Missing or unusable answers are retried one at a time."""
     out: dict = {}
     todo = list(enumerate(lines, 1))
     for attempt in range(3):
@@ -97,10 +99,7 @@ def batch(lines, src, dst, cfg, glossary=(), before=(), after=(), topic="", spea
             if before:
                 u += "Previous lines, for context only:\n" + "\n".join(before[-3:]) + "\n\n"
             u += "Lines to translate:\n"
-            for n, x in g:
-                hint = f" (at most about {max(12, int(x['seconds'] * cps(dst) * 1.1))} characters)" if cfg["fit"] and x.get("seconds") else ""
-                who = f"[{x['speaker']}] " if speakers and x.get("speaker") else ""
-                u += f"{n}{hint}: {who}{x['text']}\n"
+            u += "".join(f"{n}: {x['text']}\n" for n, x in g)  # plain lines only: small models copy hints into their answer
             if after:
                 u += "\nNext line, for context only:\n" + after[0]
             u += f"\nAnswer with JSON that maps each line number to its {lang_name(dst)} translation."
@@ -111,6 +110,9 @@ def batch(lines, src, dst, cfg, glossary=(), before=(), after=(), topic="", spea
                 continue
             for n, x in g:
                 t = re.sub(r"^\s*(\[[^\]]*\]|\d+\s*[:.)])\s*", "", str(r.get(str(n), ""))).strip().strip('"“”')
+                t = re.sub(r"^\s*[\[(][^\])]{1,40}[\])]\s*", "", t) if not re.match(r"\s*[\[(]", x["text"]) else t
+                if len(t) > len(x["text"]) * 3 + 40:
+                    continue
                 same = len(x["text"]) > 14 and t.lower() == x["text"].lower()
                 if t and in_script(t, dst) and not same:
                     out[x["id"]] = t

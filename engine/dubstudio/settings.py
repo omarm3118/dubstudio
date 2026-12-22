@@ -21,9 +21,9 @@ DEFAULTS = {
     "lipsync": {"enabled": False, "quality": "balanced", "strength": 1.0, "authorized": False},
     "export": {"resolution": "source", "codec": "h264", "quality": "high", "container": "mp4", "aspect": "source",
                "audio_format": "mp3", "fps": "source", "folder": ""},
-    "performance": {"accel": "auto", "threads": 0, "keep_models": True, "memory_limit": 0, "parallel_exports": 1},
+    "performance": {"accel": "auto", "threads": 0, "keep_models": True, "memory_limit": 0},
     "schedule": {"night_start": "23:00"},
-    "ui": {"language": "en", "motion": True, "contrast": False, "scale": 1.0, "sounds": False},
+    "ui": {"language": "en", "motion": True, "contrast": False, "scale": 1.0},
     "shortcuts": {},
 }
 

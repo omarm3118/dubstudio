@@ -125,6 +125,7 @@ class Queue:
     def _run(self, j):
         jid, pid, params = j["id"], j["project"], json.loads(j["params"])
         self.current = jid
+        P.forget_undo(pid)
         t_start, before = time.time(), j["active"] or 0
         db.x("UPDATE jobs SET status='running', started=COALESCE(started,?), detail='', error=NULL WHERE id=?", now(), jid)
 
@@ -157,6 +158,10 @@ class Queue:
             plan = [(s, lang) for s in pipeline.PLANS[j["type"]] for lang in (c.langs if s in pipeline.PER_LANG else [None])]
             # Finish one language completely before starting the next, so the first result is ready as early as possible.
             if j["type"] == "export":
+                # The original language needs no speech; subtitles on their own need only a translation.
+                original = lambda x: x == c.doc["lang"] and c.kind != "voiceover"  # noqa: E731
+                silent = params.get("subs_only") or params.get("what") == "subtitles"
+                plan = [(s, x) for s, x in plan if s == "render" or not (original(x) or (silent and s != "translate"))]
                 plan = [x for x in plan if x[1] is None] + [x for lang in c.langs for x in plan if x[1] == lang]
             elif j["type"] == "dub":
                 tail = [(s, lang) for lang in c.langs for s in ("speak", "mix")]

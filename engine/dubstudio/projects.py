@@ -106,6 +106,7 @@ def restore(pid, vid):
     if not v:
         raise KeyError("That version no longer exists.")
     snapshot(pid, "Before restoring")
+    forget_undo(pid)
     db.x("UPDATE projects SET doc=?, updated=?, rev=rev+1 WHERE id=?", v["doc"], now(), pid)
     index(pid)
     notify("project", id=pid)
@@ -305,12 +306,39 @@ def op_replace(doc, find, replace, lang=None):
 OPS = {k[3:]: v for k, v in globals().items() if k.startswith("op_")}
 
 
+_undo: dict[str, list] = {}
+_redo: dict[str, list] = {}
+
+
 def apply(pid, name, args):
     autosnap(pid, "Before edits")
-    r = mutate(pid, lambda d: OPS[name](d, **args))
+    with _lock:
+        before = row(pid)["doc"]
+        r = mutate(pid, lambda d: OPS[name](d, **args))
+        _undo[pid] = _undo.get(pid, [])[-49:] + [before]
+        _redo.pop(pid, None)
     if name in ("segment", "split", "merge", "delete", "translation", "replace", "add"):
         index(pid)
     return r
+
+
+def step(pid, back=True):
+    """Undo or redo the last edit made in this session."""
+    a, b = (_undo, _redo) if back else (_redo, _undo)
+    with _lock:
+        if not a.get(pid):
+            return False
+        b.setdefault(pid, []).append(row(pid)["doc"])
+        db.x("UPDATE projects SET doc=?, updated=?, rev=rev+1 WHERE id=?", a[pid].pop(), now(), pid)
+    index(pid)
+    notify("project", id=pid)
+    return True
+
+
+def forget_undo(pid):
+    """Processing rewrites the document, so older undo steps would throw its results away."""
+    _undo.pop(pid, None)
+    _redo.pop(pid, None)
 
 
 # ---- whole-project actions --------------------------------------------------

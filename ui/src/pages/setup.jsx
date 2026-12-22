@@ -1,0 +1,15 @@
+import { useState } from 'react'
+import { about, api, bytes, loadBoot, saveSettings, set, useStore } from '../api'
+import { Act, Bar, Button, Seg } from '../ui'
+import { t } from '../i18n'
+import { mb, ModelRow, useModels } from './models'
+
+export default function Setup() {
+  const boot = useStore(s => s.boot), [ms, refresh, busy] = useModels(), h = boot.hardware, rec = ms.filter(m => boot.recommended.includes(m.id)), need = rec.filter(m => !m.installed), all = rec.reduce((n, m) => n + m.size, 0), got = rec.reduce((n, m) => n + (m.installed ? m.size : (m.state?.done || 0) / 1e6), 0), speed = ms.reduce((n, m) => n + (m.state?.status === 'downloading' ? m.state.speed || 0 : 0), 0), [more, setMore] = useState(false)
+  const free = boot.disk_free, finish = async () => { await api('/onboarded', {}); set(s => ({ boot: { ...s.boot, onboarded: true } })) }, short = free && need.reduce((n, m) => n + m.size * 1e6, 0) > free - 2e9
+  return <div className="setup" style={{ '--a': 'var(--yellow)' }}><div className="l"><img src="/art/hero.webp" alt="" /><h1>{t('Your own dubbing studio.')}</h1><p>{t('One download, then everything works on this computer, even without internet.')}</p></div>
+    <div className="r"><Seg label={t('App language')} value={boot.settings.ui.language} onChange={language => saveSettings({ ui: { language } })} options={[['en', 'English'], ['ar', 'العربية']]} />
+      {need.length ? <><h2>{t('Get the AI models')}</h2><p>{t('Chosen for this computer:')} <span dir="ltr">{h.cpu}, {Math.round(h.ram)} GB{h.gpu ? `, ${h.gpu}` : ''}</span></p><div className="card stack"><Bar p={got / all} label={t('Progress')} /><div className="spread"><b>{mb(got)} {t('of')} {mb(all)}</b><span className="mut">{speed ? `${bytes(speed)}/s, ${t(about((all - got) * 1e6 / speed))} ${t('left')}` : ''}</span></div>{busy ? <Act icon="pause" run={async () => { for (const m of need) if (m.state?.status === 'downloading') await api(`/models/${m.id}/pause`, {}); refresh() }}>{t('Pause')}</Act> : <Act kind="pri big" icon="dl" disabled={short} run={async () => { await api('/models-setup', { ids: need.map(m => m.id) }); refresh() }}>{t(got > 1 && got < all ? 'Continue' : 'Download')}</Act>}{short && <p style={{ color: '#ff9d8b' }}>{t('There is not enough free space on this disk.')} {bytes(free)}</p>}{need.map(m => m.state?.error).filter(Boolean).slice(0, 1).map(e => <p key={e} style={{ color: '#ff9d8b' }}>{e}</p>)}<p>{t('You can pause or close the app. The download continues where it stopped.')}</p></div></> : <><h2>{t('Everything is ready')}</h2><p>{t('The models are installed and checked.')}</p></>}
+      <div className="acts"><Button kind="ghost" onClick={() => setMore(!more)} aria-expanded={more}>{t(more ? 'Hide models' : 'Choose models myself')}</Button><Act kind={need.length ? 'ghost' : 'pri big'} run={finish}>{t(need.length ? 'Skip for now' : 'Open the studio')}</Act></div>
+      {more && <div className="card">{ms.map(m => <ModelRow key={m.id} m={m} refresh={refresh} rec={boot.recommended.includes(m.id)} ram={h.ram} />)}</div>}</div></div>
+}

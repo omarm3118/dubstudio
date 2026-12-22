@@ -43,6 +43,8 @@ class Ctx:
     @property
     def langs(self):
         want = self.params.get("langs") or self.doc["targets"]
+        if "what" in self.params:  # an export may also ask for the original language
+            return want
         return [x for x in want if x != self.doc["lang"] or self.kind == "voiceover"] or []
 
     @property
@@ -245,7 +247,7 @@ def st_speakers(c: Ctx):
     cfg = c.cfg["speakers"]
     root = models.for_role("speakers")
     key = digest(c.doc["done"].get("transcribe"), cfg, bool(root))
-    if c.doc["done"].get("speakers") == key and c.doc["speakers"]:
+    if c.doc["done"].get("speakers") == key and c.doc["speakers"] and not c.params.get("again"):
         return
     turns, count, over = [], 1, []
     if root and cfg["count"] != 1:
@@ -338,7 +340,6 @@ def st_translate(c: Ctx, lang):
     cfg, gl = c.cfg["translation"], db.q("SELECT * FROM glossary")
     segs = c.doc["segments"]
     pos = {s["id"]: i for i, s in enumerate(segs)}
-    names = {s["id"]: s["name"] for s in c.doc["speakers"]}
     # Neighbouring lines go together, so the model sees whole thoughts.
     groups, cur = [], []
     for s in todo:
@@ -350,8 +351,8 @@ def st_translate(c: Ctx, lang):
     for n, g in enumerate(groups):
         c.check()
         a, b = pos[g[0]["id"]], pos[g[-1]["id"]]
-        r = translate.batch([{"id": s["id"], "text": s["text"], "seconds": s["end"] - s["start"], "speaker": names.get(s["speaker"])} for s in g], c.doc["lang"], lang, cfg, gl,
-                            [x["text"] for x in segs[max(0, a - 3):a]], [x["text"] for x in segs[b + 1:b + 2]], c.doc.get("topic", ""), len(names) > 1)
+        r = translate.batch([{"id": s["id"], "text": s["text"]} for s in g], c.doc["lang"], lang, cfg, gl,
+                            [x["text"] for x in segs[max(0, a - 3):a]], [x["text"] for x in segs[b + 1:b + 2]], c.doc.get("topic", ""))
 
         def save(d):
             t = d["tr"].setdefault(lang, {})

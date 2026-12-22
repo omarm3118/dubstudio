@@ -1,0 +1,26 @@
+import { useState } from 'react'
+import { ago, api, bytes, file, go, native, time, useStore } from '../api'
+import { Act, Button, Chip, Field, IconBtn, Modal, Seg, Select, Toggle } from '../ui'
+import { t } from '../i18n'
+
+export const RES = [['source', 'Same as original'], ['720', 'HD 720p'], ['1080', 'Full HD 1080p'], ['1440', 'QHD 1440p'], ['2160', '4K 2160p']]
+export function ExportControls({ e, set, video = true, clip }) {
+  return <>{video && <>{!clip && <Seg label={t('Shape')} value={e.aspect} onChange={aspect => set({ aspect })} options={[['source', t('Original')], ['16:9', '16:9'], ['9:16', '9:16'], ['1:1', '1:1'], ['4:5', '4:5']]} />}<Select label={t('Resolution')} value={e.resolution} onChange={resolution => set({ resolution })} options={RES.map(([k, l]) => [k, t(l)])} /><Select label={t('Quality')} value={e.quality} onChange={quality => set({ quality })} options={[['draft', t('Smallest file')], ['standard', t('Smaller file')], ['high', t('High')], ['max', t('Best')]]} />
+    <Select label={t('Format')} value={`${e.codec}/${e.container}`} onChange={v => { const [codec, container] = v.split('/'); set({ codec, container }) }} options={[['h264/mp4', t('H.264 MP4 (plays everywhere)')], ['hevc/mp4', t('HEVC MP4 (smaller)')], ['av1/mp4', t('AV1 MP4 (smallest, slow)')], ['h264/mkv', 'H.264 MKV'], ['h264/mov', 'H.264 MOV']]} /><Select label={t('Frame rate')} value={e.fps} onChange={fps => set({ fps })} options={[['source', t('Same as original')], ['24', '24'], ['25', '25'], ['30', '30'], ['60', '60']]} /></>}</>
+}
+export const AudioFormat = ({ e, set }) => <Seg label={t('Audio format')} value={e.audio_format} onChange={audio_format => set({ audio_format })} options={[['mp3', 'MP3'], ['wav', 'WAV'], ['m4a', 'M4A'], ['flac', 'FLAC'], ['opus', 'Opus']]} />
+
+export default function ExportDialog({ d, lang, clip, onClose }) {
+  const langs = useStore(s => s.boot.langs), doc = d.doc, voice = d.kind === 'voiceover', video = doc.media.video && !voice, all = [...new Set([...(voice ? [] : [doc.lang]), ...doc.targets])], [ls, setL] = useState(clip ? [lang || doc.lang] : doc.targets.length ? doc.targets : [doc.lang]), [what, setW] = useState(video ? (d.kind === 'subtitles' ? 'subtitles' : 'video') : 'audio'), [e, setE] = useState({ ...d.settings.export, ...(clip ? { aspect: clip.aspect, resolution: '1080' } : {}) }), [burn, setB] = useState(d.settings.subtitles.burn || (d.kind === 'subtitles' && video)), [fmt, setF] = useState(['srt', 'vtt']), [folder, setFo] = useState(d.settings.export.folder), [play, setPlay] = useState(null)
+  const start = async () => { if (what === 'video' && burn !== d.settings.subtitles.burn) await api(`/projects/${d.id}/op`, { op: 'settings', args: { patch: { subtitles: { burn } } } }); await api(`/projects/${d.id}/run`, { type: 'export', params: { langs: ls, what, export: e, formats: fmt, folder, clip: clip?.id, subs_only: d.kind === 'subtitles' && what === 'video' && !Object.values(doc.tr[ls[0]] || {}).some(x => x.audio) }, priority: 4 }); onClose() }
+  const outs = doc.outputs.filter(o => !clip || o.clip === clip.id)
+  return <Modal wide title={clip ? `${t('Export')}: ${clip.title}` : t('Export')} onClose={onClose} foot={<Act kind="pri big" icon="up" disabled={!ls.length || (what === 'subtitles' && !fmt.length)} run={start}>{t('Export')} {ls.length > 1 ? ls.length : ''}</Act>}>
+    <Field label={t('Languages')}><div className="chips">{all.map(k => <Chip key={k} on={ls.includes(k)} onClick={() => setL(ls.includes(k) ? ls.filter(x => x !== k) : [...ls, k])}>{langs[k]?.native || k}{k === doc.lang && !voice && <span>{t('Original')}</span>}</Chip>)}</div></Field>
+    <Seg label={t('What to export')} value={what} onChange={setW} options={[['video', t('Video'), !video], ['audio', t('Audio only')], ['subtitles', t('Subtitle files')]]} />
+    {what === 'video' && <><ExportControls e={e} set={p => setE({ ...e, ...p })} clip={clip} /><Toggle label={t('Burn in subtitles')} value={burn} onChange={setB} /></>}{what === 'audio' && <AudioFormat e={e} set={p => setE({ ...e, ...p })} />}
+    {what === 'subtitles' && <div className="chips">{[['srt', 'SRT'], ['vtt', 'WebVTT']].map(([k, l]) => <Chip key={k} on={fmt.includes(k)} onClick={() => setF(fmt.includes(k) ? fmt.filter(x => x !== k) : [...fmt, k])}>{l}</Chip>)}</div>}
+    <Field label={t('Save to')} hint={folder || t("The project's own folder")} row><Button kind="sm" icon="folder" onClick={async () => { const f = await native.pickFolder(); f && setFo(f) }}>{t('Choose')}</Button></Field>
+    {outs.length > 0 && <><h3>{t('Finished exports')}</h3>{outs.map(o => <div className="field row" key={o.id}><span className="lbl" style={{ minWidth: 0 }}><span dir="auto" style={{ wordBreak: 'break-word' }}>{o.path.split(/[\\/]/).pop()}</span><small>{bytes(o.size)}, {t(ago(o.at))}</small></span><span className="acts">{o.kind !== 'srt' && o.kind !== 'vtt' && o.path.includes(d.id) && <Button kind="sm" icon="play" onClick={() => setPlay(o)}>{t('Play')}</Button>}<IconBtn n="folder" s={18} label={t('Show in folder')} onClick={() => native.reveal(o.path)} /></span></div>)}</>}
+    {play && <video controls autoPlay src={file(d.id, 'exports/' + encodeURIComponent(play.path.split(/[\\/]/).pop()))} style={{ width: '100%', maxHeight: '46vh', borderRadius: 18, background: '#000' }} />}
+  </Modal>
+}

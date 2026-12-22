@@ -2,6 +2,7 @@
 const path = require('path'), runtime = process.env.DUBSTUDIO_BUILD_RUNTIME || path.join(__dirname, '../.dev/runtime')
 module.exports = {
   appId: 'studio.dub.app', productName: 'DubStudio', copyright: 'DubStudio', compression: 'normal',
+  ...(process.env.DUBSTUDIO_ELECTRON ? { electronDist: process.env.DUBSTUDIO_ELECTRON } : {}),
   directories: { output: process.env.DUBSTUDIO_OUT || 'out', buildResources: 'assets/build' },
   files: ['app/**/*', 'package.json', '!node_modules/**/*'], asar: true, npmRebuild: false, electronLanguages: ['en-US', 'ar', 'en', 'en-GB'],
   extraResources: [

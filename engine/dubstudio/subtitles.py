@@ -114,7 +114,7 @@ def ass(cs, st, lang, w, h):
             f"PlayResX: {w}\nPlayResY: {h}\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, "
             "Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n"
             f"Style: Main,{st['font']},{size * 1.18:.1f},{_color(st['color'])},{_color(st['color'])},{out_c},{out_c},{-1 if st['bold'] else 0},{-1 if st['italic'] else 0},"
-            f"0,0,100,100,0,0,{3 if st['box'] else 1},{pad:.1f},0,2,{round(w * .06)},{round(w * .06)},{mv},-1\n\n"
+            f"0,0,100,100,0,0,{4 if st['box'] else 1},{0 if st['box'] else pad:.1f},{pad if st['box'] else 0:.1f},2,{round(w * .06)},{round(w * .06)},{mv},-1\n\n"
             "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n")
     esc = lambda s: s.replace("\\", "\u2216").replace("{", "(").replace("}", ")")  # noqa: E731
     ev = []

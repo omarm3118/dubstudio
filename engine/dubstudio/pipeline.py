@@ -448,12 +448,36 @@ def st_voices(c: Ctx):
         c.progress((n + 1) / len(c.doc["speakers"]))
 
 
+def spell_numbers(text, lang):
+    """Voices read digits unreliably outside English, so numbers are written out first."""
+    if lang == "en" or not re.search(r"\d", text):
+        return text
+    from num2words import num2words
+    text = text.translate(str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789"))
+    comma = lang in ("ar", "zh", "ja", "ko", "hi", "he")  # 1,000 here, 1.000 in most of Europe
+
+    def word(m):
+        raw = m.group(0)
+        thousands, point = (",", ".") if comma else (".", ",")
+        if re.fullmatch(rf"\d{{1,3}}(?:\{thousands}\d{{3}})+", raw):
+            raw = raw.replace(thousands, "")
+        raw = raw.replace(point, ".")
+        try:
+            return num2words(float(raw) if "." in raw else int(raw), lang={"pt": "pt_BR", "zh": "zh_CN"}.get(lang, lang)).strip()
+        except (NotImplementedError, ValueError, OverflowError, KeyError, IndexError):
+            return m.group(0)
+    percent = {"ar": " بالمئة", "es": " por ciento", "fr": " pour cent", "de": " Prozent", "it": " per cento", "pt": " por cento"}.get(lang)
+    if percent:
+        text = re.sub(r"(\d)\s*[%٪]", lambda m: m.group(1) + percent, text)
+    return re.sub(r"\d+(?:[.,]\d+)*", word, text)
+
+
 def say(text, lang):
     """Apply the pronunciation dictionary."""
     for p in db.q("SELECT * FROM pronunciations"):
         if p["lang"] in ("", "*", lang):
             text = re.sub(rf"(?<!\w){re.escape(p['word'])}(?!\w)", lambda _: p["say"], text, flags=re.I)
-    return text
+    return spell_numbers(text, lang)
 
 
 ROOTS = {"chatterbox": "chatterbox", "supertonic": "supertonic3", "omnivoice": "omnivoice"}
@@ -794,8 +818,11 @@ def _video(c, lang, out, e, st, cs, sub_lang, a, b, dubbed, clip, note):
         s = RES[e["resolution"]]
         k = s / min(w, h)
         nw, nh = round(w * k / 2) * 2, round(h * k / 2) * 2
+        if aspect != "source":  # rounding in the crop must not leak into the final size
+            p, q = ASPECTS[aspect]
+            nw, nh = round(s * p / min(p, q) / 2) * 2, round(s * q / min(p, q) / 2) * 2
         if (nw, nh) != (w, h):
-            vf.append(f"scale={nw}:{nh}:flags=lanczos")
+            vf.append(f"scale={nw}:{nh}:flags=lanczos,setsar=1")
         w, h = nw, nh
     if cs and st["burn"]:
         f = c.work / f"sub-{uid()}.ass"

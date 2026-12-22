@@ -12,3 +12,4 @@ yt-dlp[default]==2026.12.12
 tokenizers==0.23.3
 python-multipart==0.0.37
 pillow==12.1.0
+num2words==0.5.14

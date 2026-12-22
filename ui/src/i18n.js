@@ -7,5 +7,7 @@ export const t = s => {
   if (ar[s]) return ar[s]
   const m = /^(about )?([\d.]+) (min|h|d)( ago)?$/.exec(s)
   if (m) { const u = { min: 'دقيقة', h: 'ساعة', d: 'يوم' }[m[3]]; return `${m[1] ? 'حوالي ' : m[4] ? 'قبل ' : ''}${m[2]} ${u}` }
+  const k = /^(Speaker|Narrator) (\d+)$/.exec(s)
+  if (k) return `${k[1] === 'Speaker' ? 'المتحدث' : 'الراوي'} ${k[2]}`
   return s
 }

@@ -1,6 +1,6 @@
 """Local HTTP API. Listens on the loopback address only and needs the token created at launch."""
 from __future__ import annotations
-import asyncio, json, os, queue as pyqueue, re, secrets, shutil, subprocess, sys, threading, time
+import asyncio, json, mimetypes, os, queue as pyqueue, re, secrets, shutil, subprocess, sys, threading, time
 from pathlib import Path
 import psutil
 from starlette.applications import Starlette
@@ -16,6 +16,11 @@ from .config import DATA, FONTS, LANGS, LOGS, PACKS, POPEN_FLAGS, PROJECTS, TMP,
 from .db import db, search
 from .host import host
 from .jobs import jobs, tonight
+
+# Windows lets other programs change these in the registry, which can stop the interface from loading.
+for _t, _e in (("text/javascript", ".js"), ("text/css", ".css"), ("image/webp", ".webp"), ("font/ttf", ".ttf"), ("audio/wav", ".wav"), ("video/mp4", ".mp4"),
+               ("video/webm", ".webm"), ("video/x-matroska", ".mkv"), ("image/jpeg", ".jpg"), ("image/png", ".png"), ("application/json", ".json")):
+    mimetypes.add_type(_t, _e)
 
 TOKEN = os.environ.get("DUBSTUDIO_TOKEN") or secrets.token_urlsafe(24)
 ROUTES: list = []
@@ -749,12 +754,44 @@ def build(ui: str | None):
     return Starlette(routes=r, middleware=[Middleware(Guard)])
 
 
+def tie_children():
+    """Helper processes end with the engine, however it ends."""
+    if config.IS_WIN:
+        import ctypes
+        from ctypes import wintypes as w
+
+        class Basic(ctypes.Structure):
+            _fields_ = [("a", w.LARGE_INTEGER), ("b", w.LARGE_INTEGER), ("flags", w.DWORD), ("c", ctypes.c_size_t), ("d", ctypes.c_size_t), ("e", w.DWORD), ("f", ctypes.c_size_t), ("g", w.DWORD), ("h", w.DWORD)]
+
+        class Ext(ctypes.Structure):
+            _fields_ = [("basic", Basic), ("io", ctypes.c_ulonglong * 6), ("mem", ctypes.c_size_t * 4)]
+        k = ctypes.WinDLL("kernel32", use_last_error=True)
+        k.CreateJobObjectW.restype = k.GetCurrentProcess.restype = w.HANDLE
+        k.SetInformationJobObject.argtypes = [w.HANDLE, ctypes.c_int, ctypes.c_void_p, w.DWORD]
+        k.AssignProcessToJobObject.argtypes = [w.HANDLE, w.HANDLE]
+        job, info = k.CreateJobObjectW(None, None), Ext()
+        info.basic.flags = 0x2000  # kill on close; the handle stays open for the life of this process
+        k.SetInformationJobObject(job, 9, ctypes.byref(info), ctypes.sizeof(info))
+        k.AssignProcessToJobObject(job, k.GetCurrentProcess())
+    else:
+        import signal
+
+        def stop(*_):
+            host.unload()
+            os._exit(0)
+        signal.signal(signal.SIGTERM, stop)
+
+
 def main():
     import socket
     import uvicorn
+    tie_children()
+    if os.environ.get("DUBSTUDIO_NODE"):
+        os.environ["ELECTRON_RUN_AS_NODE"] = "1"  # lets the desktop shell serve as the downloader's script runtime
     psutil.cpu_percent()
     s = socket.socket()
     s.bind(("127.0.0.1", int(os.environ.get("DUBSTUDIO_PORT") or 0)))
+    s.listen(128)  # connections queue from this moment, so the window can load as soon as it knows the port
     port = s.getsockname()[1]
     parent = os.environ.get("DUBSTUDIO_PARENT")
 

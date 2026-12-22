@@ -5,7 +5,7 @@ import { t } from '../i18n'
 import { ProjectCard } from './library'
 
 export const KINDS = {
-  dub: { art: 'dub', color: '#ff4b2b', title: 'Dub a video', text: 'New language, same voices' },
+  dub: { art: 'dub', color: '#ff4b2b', title: 'Dub a video', text: 'Any language, natural voices' },
   subtitles: { art: 'subtitles', color: '#12bf83', title: 'Add subtitles', text: 'Captions in any language' },
   voiceover: { art: 'voiceover', color: '#ffb800', title: 'Voice a script', text: 'Type it, hear it spoken' },
   shorts: { art: 'shorts', color: '#9a78ff', title: 'Find short clips', text: 'The best moments, vertical' },

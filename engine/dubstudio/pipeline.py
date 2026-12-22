@@ -459,22 +459,25 @@ def say(text, lang):
 ROOTS = {"chatterbox": "chatterbox", "supertonic": "supertonic3", "omnivoice": "omnivoice"}
 
 
+PACE = 1.12  # the narrators' own default is a little slow for video
+
+
 def speak_lines(c, items, lang, v):
-    """items: [(text, seed)] in one voice. Cached lines come back at once; the rest are generated together."""
+    """items: [(text, seed, pace)] in one voice; pace is how fast a narrator speaks naturally. Cached lines come back at once; the rest are generated together."""
     q, clone = c.cfg["voice"]["quality"], v["engine"] != "supertonic"
     sig = file_sig(v["voice"]) if clone else v["voice"]
     d = c.work / "tts"
     d.mkdir(exist_ok=True)
     out, todo = [], {}
-    for text, seed in items:
-        text = say(text, lang)
-        key = digest("speak-2", text, lang, v["engine"], sig, *([v["expression"], v["steadiness"], q] if clone else []), seed)
+    for text, seed, *pace in items:
+        text, pace = say(text, lang), pace[0] if pace and not clone else PACE
+        key = digest("speak-2", text, lang, v["engine"], sig, *([v["expression"], v["steadiness"], q] if clone else [pace]), seed)
         wav, r = d / f"{key}.wav", read_json(d / f"{key}.json")
         if r and wav.exists():
             out.append({**r, "file": f"work/tts/{wav.name}", "cached": True})
         else:
             out.append(key)
-            todo[key] = {"text": text, "out": str(wav), "seed": seed, "expected": max(len(text) / cps(lang), .6)}
+            todo[key] = {"text": text, "out": str(wav), "seed": seed, "pace": pace, "expected": max(len(text) / cps(lang), .6)}
     if todo:
         emb = models.for_role("speakers")
         rs = host.call("tts", "speak", dict(engine=v["engine"], root=str(models.path(ROOTS[v["engine"]])), items=list(todo.values()), lang=lang, voice=v["voice"],
@@ -506,7 +509,7 @@ def st_speak(c: Ctx, lang):
             who = todo[n]["speaker"]
             g = [s for s in todo[n:n + 5] if s["speaker"] == who]
             tr = {s["id"]: c.doc["tr"][lang][s["id"]] for s in g}
-            rs = speak_lines(c, [(tr[s["id"]]["text"], tr[s["id"]].get("seed", 0)) for s in g], lang, voices[who])
+            rs = speak_lines(c, [(tr[s["id"]]["text"], tr[s["id"]].get("seed", 0), tr[s["id"]].get("pace", PACE)) for s in g], lang, voices[who])
             made += sum(r["duration"] for r in rs if not r.get("cached"))
 
             def save(d):
@@ -523,6 +526,16 @@ def st_speak(c: Ctx, lang):
     run(todo, 0, .85)
     if c.doc.get("source"):
         fit(c, lang)
+        # A narrator can speak faster on its own, which sounds better than speeding up a finished recording.
+        quick = {}
+        for s in lines():
+            t = c.doc["tr"][lang][s["id"]]
+            if voices[s["speaker"]]["engine"] == "supertonic" and t["fit"]["rate"] > 1.06 and not t.get("pace") and not t.get("speed"):
+                quick[s["id"]] = round(min(PACE * t["audio"]["dur"] / max(.3, t["fit"]["room"]), 1.55), 2)
+        if quick:
+            c.edit(lambda d: [(d["tr"][lang][i].update(pace=p), d["tr"][lang][i].pop("audio", None)) for i, p in quick.items() if i in d["tr"][lang]])
+            run([s for s in lines() if s["id"] in quick], .85, .88)
+            fit(c, lang)
         # Lines that are still too long get one shorter rewrite, all together, before being flagged.
         if c.cfg["translation"]["fit"] and lang != c.doc["lang"]:
             long = [s for s in lines() if c.doc["tr"][lang][s["id"]].get("fit", {}).get("over", 0) > .25 and not c.doc["tr"][lang][s["id"]].get("manual")
@@ -564,7 +577,8 @@ def fit(c, lang):
         for i, x in t.items():
             if i in plan:
                 x["fit"] = plan[i]
-                x["flags"] = [f for f in x.get("flags", []) if f not in ("timing", "fast")] + (["timing"] if plan[i]["over"] > .3 else []) + (["fast"] if plan[i]["rate"] > 1.2 else [])
+                brisk = plan[i]["rate"] * (x["pace"] / 1.25 if x.get("pace", 0) > 1.25 else 1) > 1.32
+                x["flags"] = [f for f in x.get("flags", []) if f not in ("timing", "fast")] + (["timing"] if plan[i]["over"] > .3 else []) + (["fast"] if brisk else [])
             else:
                 x.pop("fit", None)
     c.edit(save)

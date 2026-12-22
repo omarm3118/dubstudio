@@ -130,6 +130,7 @@ def _clear_audio(doc, ids, langs=None):
             for i in ids:
                 if i in t:
                     t[i].pop("audio", None)
+                    t[i].pop("pace", None)
 
 
 def op_segment(doc, id, **patch):
@@ -216,6 +217,7 @@ def op_translation(doc, lang, id, **patch):
     if "text" in patch and patch["text"].strip() != t["text"]:
         t.update(text=patch["text"].strip(), manual=True, src=src_hash(s), flags=[])
         t.pop("audio", None)
+        t.pop("pace", None)
     if "offset" in patch:
         t["offset"] = round(float(patch["offset"]), 3)
     if "speed" in patch:
@@ -234,6 +236,7 @@ def op_retry(doc, lang, ids, what="audio"):
             t.pop(i, None)
         elif i in t:
             t[i]["seed"] = t[i].get("seed", 0) + 1
+            t[i].pop("pace", None)
             t[i].pop("audio", None)
 
 

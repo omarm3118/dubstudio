@@ -266,7 +266,8 @@ def do_speak(progress, engine, root, items, lang, voice, ref_text="", expression
         while k < candidates + 2:
             sd = j["seed"] + k
             if engine == "supertonic":
-                j["takes"].append([0, trim(e.speak(j["text"], e.ALIAS.get(lang, lang), voice, 1.0, sd), e.sr), True])
+                it = items[j["item"]]
+                j["takes"].append([0, trim(e.speak(j["text"], e.ALIAS.get(lang, lang), voice, it.get("pace", 1.0), sd), e.sr), True])
                 break
             if engine == "omnivoice":
                 a = trim(e.speak(j["text"], voice, ref_text, sd), e.sr)

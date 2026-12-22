@@ -149,10 +149,9 @@ def _cast(sess, i, a):
     return a.astype(np.float16 if "float16" in t else np.int64 if "int64" in t else np.float32)
 
 
-SCALE = 0.18215
-
-
 class Muse:
+    """The exported encoder and decoder already apply the latent scale, so latents go from one model to the next unchanged."""
+
     def __init__(self, root, n, accel):
         s = lambda f: ort_session(os.path.join(root, f + "_fp16.onnx"), n, accel)  # noqa: E731
         self.unet, self.enc, self.dec = s("unet"), s("vae_encoder"), s("vae_decoder")
@@ -166,7 +165,7 @@ class Muse:
         m = x.copy()
         m[:, :, 128:] = -1
         z = [self._run(self.enc, y)[0].astype(np.float32)[:, :4] for y in (m, x)]
-        return np.concatenate(z, 1) * SCALE
+        return np.concatenate(z, 1)
 
     def generate(self, lat, audio):
         a = self._run(self.pe, audio)[0]
@@ -174,7 +173,7 @@ class Muse:
         for k, i in enumerate(self.unet.get_inputs()):  # exports differ: some have no timestep input
             v = np.zeros(1) if "time" in i.name else lat if "latent" in i.name or "sample" in i.name else a
             feeds[i.name] = _cast(self.unet, k, v.reshape(()) if "time" in i.name and not i.shape else v)
-        z = self.unet.run(None, feeds)[0].astype(np.float32) / SCALE
+        z = self.unet.run(None, feeds)[0].astype(np.float32)
         y = self._run(self.dec, z)[0].astype(np.float32)
         return ((np.clip(y, -1, 1) + 1) * 127.5).transpose(0, 2, 3, 1).astype(np.uint8)
 

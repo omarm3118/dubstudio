@@ -11,7 +11,7 @@ FPS = 25
 def _key(c, lang, a, b):
     from .pipeline import mix_path
     ls = c.cfg["lipsync"]
-    return digest(file_sig(P.source_path(c.pid, c.doc)), mix_path(c, lang).name, ls["strength"], ls["quality"], a, b)
+    return digest(file_sig(P.source_path(c.pid, c.doc)), mix_path(c, lang).name, ls["strength"], ls["quality"], a, b, 2)  # the last number changes when the method does
 
 
 def result(c, lang):

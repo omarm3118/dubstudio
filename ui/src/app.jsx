@@ -55,7 +55,7 @@ export default function App() {
     }
     const n = ({ detail: m }) => {
       const open = { label: t('Open'), run: () => go('project', m.project) }
-      if (m.type === 'done') { toast(`${m.name}: ${t(m.job === 'export' ? 'export finished' : 'ready')}`, 'good', open); native.notify(m.name, t(m.job === 'export' ? 'export finished' : 'ready')) }
+      if (m.type === 'done') { if (m.job === 'export' || !location.hash.includes(m.project)) toast(`${m.name}: ${t(m.job === 'export' ? 'export finished' : 'ready')}`, 'good', open); native.notify(m.name, t(m.job === 'export' ? 'export finished' : 'ready')) }
       if (m.type === 'review') { toast(`${m.name}: ${t('the translation is ready for your review')}`, 'info', open); native.notify(m.name, t('the translation is ready for your review')) }
       if (m.type === 'failed') toast(m.error, 'error', open)
     }

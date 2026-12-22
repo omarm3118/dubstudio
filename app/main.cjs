@@ -1,5 +1,5 @@
 // Desktop shell: starts the processing engine, shows the interface it serves, and offers the few things only a desktop app can do.
-const { app, BrowserWindow, Menu, Notification, dialog, ipcMain, shell, powerSaveBlocker } = require('electron')
+const { app, BrowserWindow, Menu, nativeTheme, Notification, dialog, ipcMain, shell, powerSaveBlocker } = require('electron')
 const { spawn } = require('child_process'), path = require('path'), fs = require('fs'), crypto = require('crypto')
 
 const packed = app.isPackaged, root = packed ? process.resourcesPath : path.join(__dirname, '..'), win = process.platform === 'win32'
@@ -37,15 +37,19 @@ async function problem(e) {
   crashes = 0; startEngine().then(open).catch(problem)
 }
 
+let theme = 'system'
+const overlay = dark => ({ color: '#00000000', symbolColor: dark ? '#f5f5f7' : '#1d1d1f', height: 51 })
 const stateFile = path.join(data, 'window.json')
 function open() {
   const url = `http://127.0.0.1:${port}/?t=${token}`
   if (main && !main.isDestroyed()) return main.loadURL(url).catch(() => { })
   let b = {}; try { b = JSON.parse(fs.readFileSync(stateFile, 'utf8')) } catch { }
-  main = new BrowserWindow({ width: b.width || 1440, height: b.height || 900, minWidth: 1024, minHeight: 660, backgroundColor: '#0c0c0e', show: false, autoHideMenuBar: true, icon: path.join(__dirname, 'icon.png'), title: 'DubStudio', webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false } })
+  nativeTheme.themeSource = ['light', 'dark'].includes(b.theme) ? b.theme : 'system'; theme = nativeTheme.themeSource
+  const dark = nativeTheme.shouldUseDarkColors
+  main = new BrowserWindow({ width: b.width || 1440, height: b.height || 900, minWidth: 1024, minHeight: 660, backgroundColor: dark ? '#1c1c1e' : '#ffffff', show: false, autoHideMenuBar: true, titleBarStyle: win ? 'hidden' : 'hiddenInset', ...(win ? { titleBarOverlay: overlay(dark) } : { trafficLightPosition: { x: 19, y: 19 } }), icon: path.join(__dirname, 'icon.png'), title: 'DubStudio', webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false } })
   if (b.max) main.maximize()
   main.once('ready-to-show', () => main.show())
-  main.on('close', () => { try { fs.writeFileSync(stateFile, JSON.stringify({ ...main.getNormalBounds(), max: main.isMaximized() })) } catch { } })
+  main.on('close', () => { try { fs.writeFileSync(stateFile, JSON.stringify({ ...main.getNormalBounds(), max: main.isMaximized(), theme })) } catch { } })
   main.webContents.setWindowOpenHandler(({ url }) => { if (/^https:/.test(url)) shell.openExternal(url); return { action: 'deny' } })
   main.webContents.on('will-navigate', (e, u) => { if (new URL(u).host !== `127.0.0.1:${port}`) e.preventDefault() })
   main.webContents.session.setPermissionRequestHandler((_, __, cb) => cb(false))
@@ -73,6 +77,7 @@ handle('save', async name => (await dialog.showSaveDialog(main, { defaultPath: p
 handle('reveal', p => { if (typeof p === 'string' && fs.existsSync(p)) fs.statSync(p).isDirectory() ? shell.openPath(p) : shell.showItemInFolder(p) })
 handle('external', u => { if (/^https:/.test(u)) shell.openExternal(u) })
 handle('notify', (title, body) => { if (!main.isFocused() && Notification.isSupported()) { const n = new Notification({ title, body, icon: path.join(__dirname, 'icon.png') }); n.on('click', () => { main.show(); main.focus() }); n.show() } })
+handle('theme', (mode, dark) => { theme = nativeTheme.themeSource = ['light', 'dark'].includes(mode) ? mode : 'system'; main.setBackgroundColor(dark ? '#1c1c1e' : '#ffffff'); if (win) main.setTitleBarOverlay(overlay(dark)) })
 handle('restart', () => { engine.kill() })
 
 app.on('second-instance', () => { if (main) { if (main.isMinimized()) main.restore(); main.focus() } })

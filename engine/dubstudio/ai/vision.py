@@ -170,13 +170,10 @@ class Muse:
 
     def generate(self, lat, audio):
         a = self._run(self.pe, audio)[0]
-        vals = {"sample": lat, "timestep": np.zeros(1), "encoder_hidden_states": a}
         feeds = {}
-        for k, i in enumerate(self.unet.get_inputs()):
-            v = next((v for n, v in vals.items() if n[:6] in i.name or i.name[:6] in n), None)
-            v = v if v is not None else list(vals.values())[k]
-            v = v.reshape(()) if "timestep" in i.name and not i.shape else v
-            feeds[i.name] = _cast(self.unet, k, v)
+        for k, i in enumerate(self.unet.get_inputs()):  # exports differ: some have no timestep input
+            v = np.zeros(1) if "time" in i.name else lat if "latent" in i.name or "sample" in i.name else a
+            feeds[i.name] = _cast(self.unet, k, v.reshape(()) if "time" in i.name and not i.shape else v)
         z = self.unet.run(None, feeds)[0].astype(np.float32) / SCALE
         y = self._run(self.dec, z)[0].astype(np.float32)
         return ((np.clip(y, -1, 1) + 1) * 127.5).transpose(0, 2, 3, 1).astype(np.uint8)

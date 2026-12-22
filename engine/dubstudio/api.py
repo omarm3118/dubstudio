@@ -356,7 +356,7 @@ def apply_tip(id, index):
 
 
 @api("/groups")
-def group(id=None, name=None, kind="folder", color="#FFBE1A", delete=False):
+def group(id=None, name=None, kind="folder", color="#007AFF", delete=False):
     if delete:
         db.x("DELETE FROM groups WHERE id=?", id)
         db.x("DELETE FROM members WHERE grp=?", id)
@@ -555,6 +555,19 @@ def lipsync_preview(id, lang, at=0, seconds=3):
     out = c.work / f"{v.stem}-p.mp4"
     media.to_file(["-i", v, "-ss", at, "-t", b - at, "-i", pipeline.mix_path(c, lang), "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-shortest"], out)
     return {"url": f"/files/{id}/work/{out.name}"}
+
+
+@api("/projects/{id}/camera")
+def camera(id, start, end, aspect="9:16"):
+    """Where the vertical crop looks over time, as percentages, so a preview can follow the speaker like the export does."""
+    from . import reframe
+    c = pipeline.Ctx(id, {}, lambda *a: None, lambda: None)
+    p, q = (int(x) for x in aspect.split(":"))
+    w, h, fps = c.doc["media"]["width"], c.doc["media"]["height"], 5
+    cw, ch = min(w, h * p / q), min(h, w * q / p)
+    tr = reframe.faces(c, start, end, fps) if end - start <= 600 else []
+    pts = reframe.path(reframe.active(tr, c.doc["segments"], start, end, fps), w, h, cw, ch) if tr else []
+    return {"fps": fps, "at": [[round(100 * x / max(1, w - cw), 1), round(100 * y / max(1, h - ch), 1)] for x, y in pts]}
 
 
 @api("/projects/{id}/cues", "GET")

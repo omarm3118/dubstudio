@@ -29,5 +29,7 @@ for m in re.finditer(r'"\w\w": \("([A-Z][a-z][^"]+)"', src["config"]):
 ar = json.load(open("ui/src/ar.json", encoding="utf-8"))
 skip = re.compile(r"^M\d|^[a-z0-9:/_.-]*$|^[A-Z0-9:. ×]+$|^#|^var\(|^(Arrow|Ctrl|English|Ollama$|DubStudio$)")
 miss = sorted(x.replace("\\'", "'") for x in seen if x.strip() and (not skip.match(x) or x in ("left", "of", "lines", "line")) and x.replace("\\'", "'") not in ar)
+import sys
+sys.stdout.reconfigure(encoding="utf-8")
 print("\n".join(miss))
 print(len(miss), "missing", file=sys.stderr)

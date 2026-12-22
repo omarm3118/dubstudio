@@ -7,7 +7,7 @@ from .db import db, fold
 from . import settings as S
 
 _lock = threading.RLock()
-COLORS = ["#FF5A36", "#3D6BFF", "#FFBE1A", "#1FC98B", "#FF8FC4", "#9B7BFF", "#39C6E8", "#F4EFE4"]
+COLORS = ["#007AFF", "#FF9500", "#AF52DE", "#34C759", "#FF2D55", "#00A3B8", "#5856D6", "#A2845E"]
 listeners: list = []
 
 

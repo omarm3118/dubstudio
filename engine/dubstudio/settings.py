@@ -23,7 +23,7 @@ DEFAULTS = {
                "audio_format": "mp3", "fps": "source", "folder": ""},
     "performance": {"accel": "auto", "threads": 0, "keep_models": True, "memory_limit": 0},
     "schedule": {"night_start": "23:00"},
-    "ui": {"language": "en", "motion": True, "contrast": False, "scale": 1.0},
+    "ui": {"language": "en", "theme": "auto", "motion": True, "contrast": False, "scale": 1.0},
     "shortcuts": {},
 }
 

@@ -46,13 +46,22 @@ class Queue:
 
     def _signal(self, jid, sig, status):
         with self.lock:
-            j = db.one("SELECT status FROM jobs WHERE id=?", jid)
+            j = db.one("SELECT status, project FROM jobs WHERE id=?", jid)
             if j and j["status"] == "running":
                 self.signal[jid] = sig
                 db.x("UPDATE jobs SET detail=? WHERE id=?", "Pausing" if sig == "pause" else "Stopping", jid)
             elif j and j["status"] in ACTIVE:
                 db.x("UPDATE jobs SET status=?, finished=? WHERE id=?", status, now() if sig == "cancel" else None, jid)
+                if sig == "cancel":
+                    self._settle(j["project"])
         self.changed()
+
+    @staticmethod
+    def _settle(pid):
+        """A project must not keep saying Paused or Failed when the job behind that is gone."""
+        p = db.one("SELECT status FROM projects WHERE id=?", pid)
+        if p and p["status"] not in ("ready", "new") and not db.one("SELECT id FROM jobs WHERE project=? AND status IN ('running','paused','review','failed')", pid):
+            P.meta(pid, status="ready" if P.load(pid)["segments"] else "new")
 
     def resume(self, jid, reviewed=False):
         with self.lock:
@@ -80,11 +89,17 @@ class Queue:
         self.changed()
 
     def clear(self):
+        failed = db.q("SELECT DISTINCT project FROM jobs WHERE status='failed'")
         db.x("DELETE FROM jobs WHERE status IN ('done','cancelled','failed')")
+        for j in failed:
+            self._settle(j["project"])
         self.changed()
 
     def remove(self, jid):
+        j = db.one("SELECT project FROM jobs WHERE id=?", jid)
         db.x("DELETE FROM jobs WHERE id=? AND status NOT IN ('running')", jid)
+        if j:
+            self._settle(j["project"])
         self.changed()
 
     def changed(self):

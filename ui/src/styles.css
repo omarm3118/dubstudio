@@ -107,3 +107,5 @@ table{width:100%;border-collapse:collapse}th,td{text-align:start;padding:9px 14p
 
 .setup .w>.seg{justify-self:center}
 .lbl+output,.spread>output,.val{white-space:nowrap}
+/* macOS draws its window buttons at the top left in both writing directions and does not report their size to the page. */
+:root.mac{--wl:78px}:root.mac[dir=rtl] .side .brand>*{visibility:visible}

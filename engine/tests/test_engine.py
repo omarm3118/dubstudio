@@ -173,6 +173,17 @@ class Api(unittest.TestCase):
         self.assertEqual(db.one("SELECT status FROM jobs WHERE id='jx'")["status"], "queued")
         db.x("DELETE FROM jobs WHERE id='jx'")
 
+    def test_cancelling_a_held_job_clears_the_project_status(self):
+        from dubstudio.jobs import Queue
+        q = Queue()
+        for end in (q.cancel, q.remove, lambda _: q.clear()):
+            pid = P.create("Held", "dub", sample())
+            db.insert("jobs", {"id": "j_" + pid, "project": pid, "type": "speech", "title": "", "params": "{}", "status": "failed" if end not in (q.cancel, q.remove) else "paused",
+                               "stages": "[]", "progress": 0, "priority": 0, "position": 1, "scheduled": None, "created": 1, "active": 0})
+            P.meta(pid, status="paused")
+            end("j_" + pid)
+            self.assertEqual(P.row(pid)["status"], "ready")
+
     def test_settings_roundtrip(self):
         r = self.c.post("/api/settings", json={"patch": {"audio": {"duck": 7}}}).json()
         self.assertEqual((r["audio"]["duck"], r["audio"]["loudness"]), (7, -16.0))

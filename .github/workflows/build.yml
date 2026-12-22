@@ -1,0 +1,36 @@
+name: Build installers
+on:
+  workflow_dispatch:
+  push: { tags: ['v*'] }
+permissions: { contents: read }
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, script: 'dist:win', file: 'out/*.exe' }
+          - { os: macos-latest, script: 'dist:mac', file: 'out/*.dmg' }
+    runs-on: ${{ matrix.os }}
+    env:
+      DUBSTUDIO_BUILD_RUNTIME: ${{ github.workspace }}/build-runtime
+      CSC_LINK: ${{ secrets.CSC_LINK }}
+      CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: npm ci
+      - run: python scripts/runtime.py build-runtime
+      - name: Engine tests
+        shell: bash
+        env: { PYTHONNOUSERSITE: '1', DUBSTUDIO_RUNTIME: '${{ github.workspace }}/build-runtime' }
+        run: |
+          PY="$PWD/build-runtime/python/$([ "$RUNNER_OS" = Windows ] && echo python.exe || echo bin/python3)"
+          export DUBSTUDIO_DATA="$RUNNER_TEMP/data"
+          cd engine && "$PY" -X utf8 -m unittest discover -s tests -v
+      - run: npm run ${{ matrix.script }}
+      - uses: actions/upload-artifact@v4
+        with: { name: 'installer-${{ matrix.os }}', path: '${{ matrix.file }}' }

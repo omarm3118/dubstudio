@@ -125,6 +125,13 @@ def loudness(path) -> dict:
     return json.loads(m.group(0)) if m else {}
 
 
+_rubber = None
+
+
 def stretch(src, out, factor):
     """Change speed without changing pitch."""
-    to_file(["-i", src, "-af", f"rubberband=tempo={factor:.4f}:pitchq=quality:formant=preserved:channels=together", "-c:a", "pcm_s16le"], out)
+    global _rubber
+    if _rubber is None:
+        _rubber = " rubberband " in subprocess.run([FFMPEG, "-hide_banner", "-filters"], capture_output=True, text=True, **POPEN_FLAGS).stdout
+    f = f"rubberband=tempo={factor:.4f}:pitchq=quality:formant=preserved:channels=together" if _rubber else f"atempo={factor:.4f}"
+    to_file(["-i", src, "-af", f, "-c:a", "pcm_s16le"], out)

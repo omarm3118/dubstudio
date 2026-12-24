@@ -32,7 +32,11 @@ jobs:
           PY="$PWD/build-runtime/python/$([ "$RUNNER_OS" = Windows ] && echo python.exe || echo bin/python3)"
           export DUBSTUDIO_DATA="$RUNNER_TEMP/data"
           cd engine && "$PY" -X utf8 -m unittest discover -s tests -v
-      - run: npm run ${{ matrix.system == 'mac' && 'dist:mac' || 'dist:win' }}
+      - name: Build the installer
+        shell: bash
+        run: |
+          [ -n "$CSC_LINK" ] || unset CSC_LINK CSC_KEY_PASSWORD  # an empty value would be read as a file
+          npm run ${{ matrix.system == 'mac' && 'dist:mac' || 'dist:win' }} -- --publish never
       - name: Install from the disk image and start the app
         if: matrix.system == 'mac'
         run: |

@@ -1,8 +1,30 @@
 # DubStudio
 
-Translate, dub, caption and voice videos on your own computer. Nothing is uploaded.
+**Tell your story once. Let the whole world hear it.**
+
+DubStudio is a desktop app that translates, dubs, captions and voices videos on your own computer. Nothing is uploaded.
+
+[![DubStudio turning one video into Arabic](docs/media/preview.gif)](docs/media/dubstudio-film.mp4)
+
+**[▶ Watch the film with sound (75 seconds)](docs/media/dubstudio-film.mp4)** The voices in it are AI-generated.
+
+## Why it exists
+
+A video only travels as far as the people who understand it. Dubbing usually means a studio, a budget, or sending your videos to someone else's server. DubStudio does the work on your computer, so anyone can share a story in another language and keep it private.
+
+## What it does
+
+- **Dub** a video or a video link: it listens, translates and speaks, and keeps the background sound.
+- **Correct** any line. Only that line is spoken again.
+- **Caption** videos, turn a script into speech, and cut long videos into short clips.
+- **Clone a voice**, with permission, or use one of ten ready-made narrators.
+- Work in **English or Arabic**, with a full right-to-left layout.
+
+AI makes mistakes, especially with names, dialects and religious or legal words. Check the translation before you publish.
 
 ## Install
+
+There is no ready-made download yet. Make an installer with the steps in [Build it](#build-it), then:
 
 - **Windows 10 or 11 (64-bit):** open `DubStudio-Setup-1.0.0.exe`. It installs for your account and starts the app.
 - **macOS 13 or later (Apple silicon):** open the `.dmg` and drag DubStudio to Applications.
@@ -36,4 +58,6 @@ npm run dist:mac      # on a Mac
 | `engine` | Speech, translation, voices, video and projects (Python) |
 | `scripts` | Bundled runtime, installers, icons and text checks |
 
-Licences are listed in [docs/THIRD_PARTY.md](docs/THIRD_PARTY.md).
+## Licence
+
+DubStudio's own code is under the [MIT licence](LICENSE). The programs, fonts and AI models it uses keep their own licences, listed in [docs/THIRD_PARTY.md](docs/THIRD_PARTY.md). Some of them have extra conditions.

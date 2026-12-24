@@ -5,6 +5,7 @@
   "private": true,
   "description": "Translate, dub and caption videos on your own computer",
   "author": "DubStudio",
+  "license": "MIT",
   "type": "module",
   "main": "app/main.cjs",
   "scripts": {

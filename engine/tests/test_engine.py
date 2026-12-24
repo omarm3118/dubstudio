@@ -192,6 +192,16 @@ class Api(unittest.TestCase):
         for ram, v in ((8, 0), (16, 2), (32, 12)):
             self.assertEqual({models.CATALOG[m]["role"] for m in models.recommended(ram, v)}, models.CORE)
 
+    def test_shared_mac_memory_is_counted_once(self):
+        from unittest import mock
+        from dubstudio import hw
+        for ram, llm, tier in ((8, "qwen35-2b", "light"), (16, "qwen35-4b", "balanced"), (32, "gemma4-e4b", "studio")):
+            memory = mock.Mock(total=ram * 2**30)
+            with mock.patch.object(hw, "APPLE_SILICON", True), mock.patch.object(hw.psutil, "virtual_memory", return_value=memory), mock.patch.object(hw.subprocess, "run", return_value=mock.Mock(returncode=1, stdout="")):
+                h = hw.hardware.__wrapped__()
+            self.assertIn(llm, models.recommended(h["ram"], h["vram"]))
+            self.assertEqual(h["tier"], tier)
+
 
 if __name__ == "__main__":
     unittest.main()

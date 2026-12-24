@@ -20,7 +20,7 @@ def hardware() -> dict:
         pass
     ram = round(psutil.virtual_memory().total / 2**30, 1)
     if APPLE_SILICON:
-        gpu, vram = "Apple Silicon GPU", round(ram * 0.7, 1)
+        gpu, vram = "Apple Silicon GPU", 0.0  # it shares the memory already counted in ram
     cpu = platform.processor()
     if IS_WIN:
         try:
@@ -33,7 +33,11 @@ def hardware() -> dict:
         cpu = subprocess.run(["sysctl", "-n", "machdep.cpu.brand_string"], capture_output=True, text=True).stdout.strip() or cpu
     return {"cpu": cpu, "cores": psutil.cpu_count(logical=False) or os.cpu_count(), "ram": ram, "gpu": gpu, "vram": vram, "cuda": cuda,
             "apple": APPLE_SILICON, "os": platform.system(), "lipsync": (cuda and vram >= 6) or (APPLE_SILICON and ram >= 24),
-            "tier": "studio" if vram >= 8 or (APPLE_SILICON and ram >= 32) else "balanced" if ram >= 23 or vram >= 5 else "light"}
+            "tier": tier(ram, vram, APPLE_SILICON)}
+
+
+def tier(ram, vram, apple) -> str:
+    return "studio" if vram >= 8 or (apple and ram >= 31) else "balanced" if ram >= (15 if apple else 23) or vram >= 5 else "light"
 
 
 def live() -> dict:

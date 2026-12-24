@@ -1,6 +1,8 @@
 name: Build installers
 on:
   workflow_dispatch:
+    inputs:
+      system: { description: 'Build for', type: choice, options: [mac, windows, both], default: mac }
   push: { tags: ['v*'] }
 permissions: { contents: read }
 jobs:
@@ -8,10 +10,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { os: windows-latest, script: 'dist:win', file: 'out/*.exe' }
-          - { os: macos-latest, script: 'dist:mac', file: 'out/*.dmg' }
-    runs-on: ${{ matrix.os }}
+        system: ${{ fromJSON(inputs.system == 'mac' && '["mac"]' || inputs.system == 'windows' && '["windows"]' || '["mac","windows"]') }}
+    runs-on: ${{ matrix.system == 'mac' && 'macos-latest' || 'windows-latest' }}
+    timeout-minutes: 60
     env:
       DUBSTUDIO_BUILD_RUNTIME: ${{ github.workspace }}/build-runtime
       CSC_LINK: ${{ secrets.CSC_LINK }}
@@ -31,6 +32,15 @@ jobs:
           PY="$PWD/build-runtime/python/$([ "$RUNNER_OS" = Windows ] && echo python.exe || echo bin/python3)"
           export DUBSTUDIO_DATA="$RUNNER_TEMP/data"
           cd engine && "$PY" -X utf8 -m unittest discover -s tests -v
-      - run: npm run ${{ matrix.script }}
+      - run: npm run ${{ matrix.system == 'mac' && 'dist:mac' || 'dist:win' }}
+      - name: Install from the disk image and start the app
+        if: matrix.system == 'mac'
+        run: |
+          hdiutil attach out/*.dmg -mountpoint "$RUNNER_TEMP/dmg" -nobrowse -quiet
+          mkdir -p "$RUNNER_TEMP/Applications" && cp -R "$RUNNER_TEMP/dmg/DubStudio.app" "$RUNNER_TEMP/Applications/"
+          hdiutil detach "$RUNNER_TEMP/dmg" -quiet
+          codesign --verify --deep --strict --verbose=1 "$RUNNER_TEMP/Applications/DubStudio.app"
+          node scripts/smoke.mjs "$RUNNER_TEMP/Applications/DubStudio.app/Contents/MacOS/DubStudio" out/first-start.jpg
       - uses: actions/upload-artifact@v4
-        with: { name: 'installer-${{ matrix.os }}', path: '${{ matrix.file }}' }
+        if: always()
+        with: { name: 'installer-${{ matrix.system }}', path: "out/*.exe\nout/*.dmg\nout/*.jpg", retention-days: 14, compression-level: 0 }

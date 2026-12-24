@@ -40,10 +40,11 @@ def chat(cfg, system, user, schema, max_tokens=2000, temperature=0.2) -> dict:
         return json.loads(r["message"]["content"])
     if not mid:
         raise RuntimeError("No translation model is installed. Add one in Settings, AI models.")
-    port = host.llm(next(models.path(mid).glob("*.gguf")))
-    r = _post(f"http://127.0.0.1:{port}/v1/chat/completions", {
-        "messages": msgs, "temperature": temperature, "max_tokens": max_tokens, "chat_template_kwargs": {"enable_thinking": False},
-        "response_format": {"type": "json_schema", "json_schema": {"name": "out", "schema": schema, "strict": True}}})
+    with host.using("llm"):
+        port = host.llm(next(models.path(mid).glob("*.gguf")))
+        r = _post(f"http://127.0.0.1:{port}/v1/chat/completions", {
+            "messages": msgs, "temperature": temperature, "max_tokens": max_tokens, "chat_template_kwargs": {"enable_thinking": False},
+            "response_format": {"type": "json_schema", "json_schema": {"name": "out", "schema": schema, "strict": True}}})
     return json.loads(r["choices"][0]["message"]["content"])
 
 

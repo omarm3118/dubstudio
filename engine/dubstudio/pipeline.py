@@ -116,7 +116,7 @@ def ready(pid, path, info):
         try:
             media.thumbnail(path, thumb, min(info["duration"] * .2, 20))
             P.meta(pid, thumb="thumb.jpg")
-        except media.MediaError:
+        except (media.MediaError, OSError):  # only a picture: never a reason to stop the job
             pass
 
 

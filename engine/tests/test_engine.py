@@ -1,10 +1,11 @@
 """Fast tests that need no AI models. Run: cd engine && python -m unittest discover -s tests"""
-import json, os, tempfile, time, unittest
+import json, os, tempfile, threading, time, unittest
 os.environ.setdefault("DUBSTUDIO_DATA", tempfile.mkdtemp(prefix="dub-test-"))
 os.environ["DUBSTUDIO_TOKEN"] = "t"
 from pathlib import Path
+from unittest import mock
 from starlette.testclient import TestClient
-from dubstudio import api, config, media, models, pipeline, projects as P, settings as S, subtitles, timing
+from dubstudio import api, config, host as hosting, media, models, pipeline, projects as P, settings as S, subtitles, timing, translate
 from dubstudio.db import db, fold
 
 STYLE = S.DEFAULTS["subtitles"]
@@ -131,6 +132,36 @@ class Media(unittest.TestCase):
         media.stretch(a, b, 1.25)
         self.assertAlmostEqual(media.probe(b)["duration"], media.probe(a)["duration"] / 1.25, delta=.15)
 
+    def test_two_tasks_can_render_the_same_file(self):
+        """Importing a video and starting its dub both make the thumbnail, at the same moment."""
+        out, both, errors = Path(tempfile.mkdtemp()) / "thumb.jpg", threading.Barrier(2, timeout=10), []
+        first_is_done = threading.Event()
+
+        def render(args, **kw):
+            Path(args[-1]).write_bytes(b"picture")
+            both.wait()
+            if threading.current_thread().name == "slow":
+                first_is_done.wait(10)
+
+        def task():
+            try:
+                media.to_file([], out)
+            except Exception as e:
+                errors.append(e)
+            first_is_done.set()
+        with mock.patch.object(media, "run", render):
+            tasks = [threading.Thread(target=task, name=n) for n in ("fast", "slow")]
+            [t.start() for t in tasks]
+            [t.join() for t in tasks]
+        self.assertEqual(errors, [])
+        self.assertEqual([f.name for f in out.parent.iterdir()], ["thumb.jpg"])
+        self.assertEqual(out.read_bytes(), b"picture")
+
+    def test_a_missing_thumbnail_never_stops_a_dub(self):
+        pid = P.create("No picture", "dub", sample())
+        with mock.patch.object(media, "thumbnail", side_effect=PermissionError("in use")):
+            pipeline.ready(pid, "x.mp4", {"video": True, "duration": 5})
+
     def test_portable_project(self):
         d = sample()
         d["source"], d["media"] = {"path": str(self.f)}, media.probe(self.f)
@@ -140,6 +171,88 @@ class Media(unittest.TestCase):
         new = P.unpack(out)
         self.assertTrue(P.source_path(new, P.load(new)).exists())
         self.assertEqual(len(P.load(new)["segments"]), 3)
+
+
+class FakeModel:
+    """Stands in for a loaded model: a call lasts until the test lets it finish."""
+    def __init__(self, kind="asr", path=None):
+        self.kind, self.path, self.port, self.used, self.up = kind, path, 1, time.time(), True
+        self.started, self.finish = threading.Event(), threading.Event()
+
+    def alive(self):
+        return self.up
+
+    def stop(self):
+        self.up = False
+        self.finish.set()
+
+    def call(self, method, params, progress=None, check=None):
+        if method == "ping":
+            return True
+        self.started.set()
+        self.finish.wait(10)
+        if not self.up:
+            raise hosting.WorkerDied("unloaded in the middle of a call")
+        return "text"
+
+
+class ModelsInUse(unittest.TestCase):
+    """Nothing the user presses while a dub is running may take away the model it is using."""
+    def setUp(self):
+        self.h, self.asr, self.idle, self.got = hosting.Host(), FakeModel(), FakeModel("audio"), []
+        self.h.items = {"asr": self.asr, "audio": self.idle}
+        for m in (mock.patch.object(hosting, "Worker", FakeModel), mock.patch.object(api, "host", self.h), mock.patch.object(translate, "host", self.h)):
+            m.start()
+            self.addCleanup(m.stop)
+
+    def during(self, act):
+        def dub():
+            try:
+                self.got.append(self.h.call("asr", "transcribe", {}))
+            except Exception as e:  # noqa: BLE001
+                self.got.append(e)
+        t = threading.Thread(target=dub)
+        t.start()
+        self.assertTrue(self.asr.started.wait(5))
+        act()
+        self.assertTrue(self.asr.up, "the model was taken away while in use")
+        self.asr.finish.set()
+        t.join(10)
+        self.assertEqual(self.got, ["text"])
+
+    def test_freeing_memory_waits_for_the_model_in_use(self):
+        self.during(lambda: api.unload())
+        self.assertFalse(self.idle.up)  # idle models go at once
+        self.assertFalse(self.asr.up)  # and the busy one as soon as it is done
+        self.assertEqual(self.h.loaded(), [])
+
+    def test_the_check_leaves_the_model_in_use(self):
+        out = []
+        self.during(lambda: out.extend(api.verify()))
+        self.assertTrue(next(x for x in out if x["name"] == "Speech recognition engine")["ok"])
+
+    def test_making_room_skips_the_model_in_use(self):
+        with mock.patch.object(hosting.psutil, "virtual_memory", return_value=mock.Mock(available=0)):
+            self.during(lambda: self.h.make_room("tts"))
+        self.assertFalse(self.idle.up)
+
+    def test_translation_keeps_its_model(self):
+        llm = FakeModel("llm", Path("m.gguf"))
+        self.h.items["llm"] = llm
+
+        def answer(*_):
+            self.h.unload()
+            self.assertTrue(llm.up, "the translation model was taken away while in use")
+            return {"choices": [{"message": {"content": "{}"}}]}
+        with mock.patch.object(translate, "_post", answer), mock.patch.object(translate, "model_id", return_value="x"), \
+                mock.patch.object(translate.models, "path", return_value=mock.Mock(glob=lambda _: iter([Path("m.gguf")]))):
+            self.assertEqual(translate.chat({}, "s", "u", {}), {})
+        self.assertFalse(llm.up)
+
+    def test_closing_the_app_stops_everything(self):
+        self.h.busy["asr"] = 1
+        self.h.unload(force=True)
+        self.assertEqual((self.asr.up, self.idle.up), (False, False))
 
 
 class Api(unittest.TestCase):

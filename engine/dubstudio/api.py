@@ -678,7 +678,7 @@ def verify():
     t("Video downloader", lambda: __import__("yt_dlp.version").version.__version__, "ytdlp")
     t("Database", lambda: "Healthy" if db.one("PRAGMA quick_check")["quick_check"] == "ok" else (_ for _ in ()).throw(RuntimeError("Damaged")))
     for k in ("asr", "audio", "tts", "vision"):
-        t({"asr": "Speech recognition engine", "audio": "Audio engine", "tts": "Voice engine", "vision": "Video engine"}[k], lambda k=k: host.call(k, "ping", {}) and "Ready")
+        t({"asr": "Speech recognition engine", "audio": "Audio engine", "tts": "Voice engine", "vision": "Video engine"}[k], lambda k=k: (host.busy[k] or host.call(k, "ping", {})) and "Ready")
     for m, c in models.CATALOG.items():
         if models.path(m).exists():
             t(c["name"], lambda m=m: "Complete" if models.installed(m) else (_ for _ in ()).throw(RuntimeError("Incomplete or damaged")), "model:" + m)
@@ -794,7 +794,7 @@ def tie_children():
         import signal
 
         def stop(*_):
-            host.unload()
+            host.unload(force=True)
             os._exit(0)
         signal.signal(signal.SIGTERM, stop)
 
@@ -816,7 +816,7 @@ def main():
         while True:
             time.sleep(2)
             if parent and not psutil.pid_exists(int(parent)):
-                host.unload()
+                host.unload(force=True)
                 os._exit(0)
     threading.Thread(target=watch, daemon=True).start()
     jobs.start()
@@ -824,4 +824,4 @@ def main():
     try:
         uvicorn.Server(uvicorn.Config(build(os.environ.get("DUBSTUDIO_UI")), log_level="warning")).run(sockets=[s])
     finally:
-        host.unload()
+        host.unload(force=True)

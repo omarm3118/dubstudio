@@ -1,6 +1,6 @@
 """Everything that touches FFmpeg."""
 from __future__ import annotations
-import json, re, subprocess, threading
+import json, re, subprocess, threading, uuid
 from pathlib import Path
 from .config import FFMPEG, FFPROBE, FONTS, POPEN_FLAGS, replace
 
@@ -56,10 +56,11 @@ def run(args, progress=None, duration=0.0, check=None):
 
 
 def to_file(args, out, **kw):
-    """Render to a temporary name and rename, so an interrupted render is never mistaken for a finished one."""
+    """Render to a temporary name and rename, so an interrupted render is never mistaken for a finished one.
+    The name is unique, because two tasks may render the same file at once."""
     out = Path(out)
     out.parent.mkdir(parents=True, exist_ok=True)
-    part = out.with_name(out.stem + ".part" + out.suffix)
+    part = out.with_name(f"{out.stem}.{uuid.uuid4().hex[:6]}.part{out.suffix}")
     try:
         run([*args, part], **kw)
         replace(part, out)

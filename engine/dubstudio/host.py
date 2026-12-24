@@ -1,6 +1,8 @@
 """Owns the AI worker processes and the local language model, and keeps them inside available memory."""
 from __future__ import annotations
 import json, queue, socket, subprocess, sys, threading, time, urllib.request
+from collections import Counter
+from contextlib import contextmanager
 import psutil
 from .config import DATA, LLAMA, LOGS, POPEN_FLAGS
 from .settings import global_settings
@@ -118,6 +120,20 @@ class Host:
     def __init__(self):
         self.lock = threading.RLock()
         self.items: dict = {}
+        self.busy: Counter = Counter()  # calls in progress; a model in use is never taken away
+        self.late: set = set()  # asked to unload while in use, so it goes as soon as it is done
+
+    @contextmanager
+    def using(self, kind):
+        with self.lock:
+            self.busy[kind] += 1
+        try:
+            yield
+        finally:
+            with self.lock:
+                self.busy[kind] -= 1
+                if not self.busy[kind] and kind in self.late:
+                    self.drop(kind)
 
     def loaded(self):
         return [k for k, v in self.items.items() if v.alive()]
@@ -125,7 +141,7 @@ class Host:
     def make_room(self, kind):
         """Unload the least recently used models until this one fits."""
         perf = global_settings()["performance"]
-        others = sorted((k for k in self.items if k != kind), key=lambda k: self.items[k].used)
+        others = sorted((k for k in self.items if k != kind and not self.busy[k]), key=lambda k: self.items[k].used)
         for k in others:
             free = psutil.virtual_memory().available / 1e6
             if perf["memory_limit"]:
@@ -136,6 +152,10 @@ class Host:
             self.items.pop(k).stop()
 
     def call(self, kind, method, params, progress=None, check=None):
+        with self.using(kind):
+            return self._call(kind, method, params, progress, check)
+
+    def _call(self, kind, method, params, progress, check):
         for attempt in (0, 1):
             with self.lock:
                 w = self.items.get(kind)
@@ -166,13 +186,19 @@ class Host:
 
     def drop(self, kind):
         with self.lock:
+            self.late.discard(kind)
             m = self.items.pop(kind, None)
             if m:
                 m.stop()
 
-    def unload(self):
+    def unload(self, force=False):
+        """Free every model. One that is in use finishes its work first, unless the app is closing."""
         for k in list(self.items):
-            self.drop(k)
+            with self.lock:
+                if self.busy[k] and not force:
+                    self.late.add(k)
+                else:
+                    self.drop(k)
 
 
 host = Host()

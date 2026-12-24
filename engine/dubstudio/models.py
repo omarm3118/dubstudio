@@ -230,7 +230,7 @@ def remove(mid):
     if t:
         t.join(5)
     from .host import host
-    host.unload()
+    host.unload(force=True)
     shutil.rmtree(path(mid), ignore_errors=True)
     shutil.rmtree(PACKS / mid, ignore_errors=True)
     STATE.pop(mid, None)

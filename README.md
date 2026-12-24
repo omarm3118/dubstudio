@@ -4,9 +4,9 @@
 
 DubStudio is a desktop app that translates, dubs, captions and voices videos on your own computer. Nothing is uploaded.
 
-[![DubStudio turning one video into Arabic](docs/media/preview.gif)](docs/media/dubstudio-film.mp4)
+[![DubStudio turning one video into Arabic](docs/media/preview.gif)](https://github.com/omarm3118/dubstudio/raw/main/docs/media/dubstudio-film.mp4)
 
-**[▶ Watch the film with sound (75 seconds)](docs/media/dubstudio-film.mp4)** The voices in it are AI-generated.
+**[▶ Download the film with sound (75 seconds, 8 MB)](https://github.com/omarm3118/dubstudio/raw/main/docs/media/dubstudio-film.mp4)** The voices in it are AI-generated.
 
 ## Why it exists
 
